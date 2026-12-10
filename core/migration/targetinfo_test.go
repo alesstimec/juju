@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/juju/tc"
-	"gopkg.in/macaroon.v2"
 
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/migration"
@@ -53,10 +52,9 @@ func (s *TargetInfoSuite) TestValidation(c *tc.C) {
 		},
 		`"abc" in Addrs not valid`,
 	}, {
-		"AuthTag",
+		"empty User",
 		func(info *migration.TargetInfo) {
 			info.User = ""
-			info.Macaroons = nil
 		},
 		"empty User not valid",
 	}, {
@@ -66,13 +64,12 @@ func (s *TargetInfoSuite) TestValidation(c *tc.C) {
 		},
 		"",
 	}, {
-		"Empty Password, Macaroons & Token",
+		"Empty Password & Token",
 		func(info *migration.TargetInfo) {
 			info.Password = ""
-			info.Macaroons = nil
 			info.Token = ""
 		},
-		"missing Password, Macaroons or Token not valid",
+		"missing Password or Token not valid",
 	}, {
 		"Success - empty Password",
 		func(info *migration.TargetInfo) {
@@ -80,36 +77,9 @@ func (s *TargetInfoSuite) TestValidation(c *tc.C) {
 		},
 		"",
 	}, {
-		"Success - empty Macaroons",
+		"Success - empty Token",
 		func(info *migration.TargetInfo) {
-			info.Macaroons = nil
-		},
-		"",
-	}, {
-		"Success - empty Macaroons and Token",
-		func(info *migration.TargetInfo) {
-			info.Macaroons = nil
 			info.Token = ""
-		},
-		"",
-	}, {
-		"Success - empty Macaroons and Password",
-		func(info *migration.TargetInfo) {
-			info.Macaroons = nil
-			info.Password = ""
-		},
-		"",
-	}, {
-		"Success - empty Password and Token",
-		func(info *migration.TargetInfo) {
-			info.Password = ""
-			info.Token = ""
-		},
-		"",
-	}, {
-		"Success - empty AuthTag with macaroons",
-		func(info *migration.TargetInfo) {
-			info.User = ""
 		},
 		"",
 	}, {
@@ -132,51 +102,13 @@ func (s *TargetInfoSuite) TestValidation(c *tc.C) {
 	}
 }
 
-func (s *TargetInfoSuite) TestNeedsPasswordMacaroon(c *tc.C) {
-	mac, err := macaroon.New([]byte("secret"), []byte("id"), "location", macaroon.LatestVersion)
-	c.Assert(err, tc.ErrorIsNil)
-
-	tests := []struct {
-		label    string
-		info     migration.TargetInfo
-		expected bool
-	}{{
-		label:    "password and no reusable auth",
-		info:     migration.TargetInfo{Password: "password"},
-		expected: true,
-	}, {
-		label: "password and macaroons",
-		info: migration.TargetInfo{
-			Password:  "password",
-			Macaroons: []macaroon.Slice{{mac}},
-		},
-	}, {
-		label: "password and token",
-		info: migration.TargetInfo{
-			Password: "password",
-			Token:    "jimm-token",
-		},
-	}, {
-		label: "no password",
-		info:  migration.TargetInfo{},
-	}}
-
-	for _, test := range tests {
-		c.Logf("%s", test.label)
-		c.Check(test.info.NeedsPasswordMacaroon(), tc.Equals, test.expected)
-	}
-}
-
 func makeValidTargetInfo(c *tc.C) migration.TargetInfo {
-	mac, err := macaroon.New([]byte("secret"), []byte("id"), "location", macaroon.LatestVersion)
-	c.Assert(err, tc.ErrorIsNil)
 	return migration.TargetInfo{
 		ControllerUUID: uuid.MustNewUUID().String(),
 		Addrs:          []string{"1.2.3.4:5555"},
 		CACert:         "cert",
 		User:           "user",
 		Password:       "password",
-		Macaroons:      []macaroon.Slice{{mac}},
 		Token:          "token",
 	}
 }

@@ -7,12 +7,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/api/client/modelmanager"
@@ -182,15 +180,6 @@ func (c *migrateCommand) getMigrationSpec(ctx context.Context) (*controller.Migr
 		return nil, err
 	}
 
-	var macs []macaroon.Slice
-	if accountInfo.Password == "" {
-		var err error
-		macs, err = c.getTargetControllerMacaroons(ctx)
-		if err != nil {
-			return nil, errors.Trace(err)
-		}
-	}
-
 	return &controller.MigrationSpec{
 		TargetControllerUUID:  controllerInfo.ControllerUUID,
 		TargetControllerAlias: c.targetController,
@@ -198,7 +187,6 @@ func (c *migrateCommand) getMigrationSpec(ctx context.Context) (*controller.Migr
 		TargetCACert:          controllerInfo.CACert,
 		TargetUser:            accountInfo.User,
 		TargetPassword:        accountInfo.Password,
-		TargetMacaroons:       macs,
 	}, nil
 }
 
@@ -242,25 +230,6 @@ func (c *migrateCommand) getTargetControllerUserAPI(ctx context.Context) (userLi
 		return nil, errors.Annotate(err, "connecting to target controller")
 	}
 	return usermanager.NewClient(apiRoot), nil
-}
-
-func (c *migrateCommand) getTargetControllerMacaroons(ctx context.Context) ([]macaroon.Slice, error) {
-	jar, err := c.CommandBase.CookieJar(c.ClientStore(), c.targetController)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-
-	// Connect to the target controller, ensuring up-to-date macaroons,
-	// and return the macaroons in the cookie jar for the controller.
-	//
-	// TODO(axw,mjs) add a controller API that returns a macaroon that
-	// may be used for the sole purpose of migration.
-	api, err := c.newAPIRoot(ctx, c.ClientStore(), c.targetController, "")
-	if err != nil {
-		return nil, errors.Annotate(err, "connecting to target controller")
-	}
-	defer api.Close()
-	return httpbakery.MacaroonsForURL(jar, api.CookieURL()), nil
 }
 
 func (c *migrateCommand) checkMigrationFeasibility(ctx context.Context, spec *controller.MigrationSpec) error {

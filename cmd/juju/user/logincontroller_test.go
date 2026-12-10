@@ -22,6 +22,7 @@ import (
 	"github.com/juju/juju/cmd/juju/user"
 	"github.com/juju/juju/cmd/modelcmd"
 	"github.com/juju/juju/internal/testing"
+	"github.com/juju/juju/rpc/params"
 )
 
 func (s *LoginCommandSuite) TestLoginFromDirectory(c *tc.C) {
@@ -223,6 +224,28 @@ func (m *loginMockAPI) AuthTag() names.Tag {
 
 func (m *loginMockAPI) ControllerAccess() string {
 	return m.controllerAccess
+}
+
+// APICall implements just enough of the api.Connection interface for the
+// user-pass login provider to perform a login RPC. It populates the supplied
+// response with a successful login result for the mock's auth tag.
+func (m *loginMockAPI) APICall(ctx context.Context, objType string, version int, id, request string, reqParams, response any) error {
+	if request != "Login" {
+		return errors.NotSupportedf("unexpected request %q", request)
+	}
+	result, ok := response.(*params.LoginResult)
+	if !ok {
+		return errors.Errorf("unexpected response type %T", response)
+	}
+	result.ControllerTag = m.controllerTag.String()
+	result.ServerVersion = "2.3-rc2"
+	if m.authTag != nil {
+		result.UserInfo = &params.AuthUserInfo{
+			Identity:         m.authTag.String(),
+			ControllerAccess: m.controllerAccess,
+		}
+	}
+	return nil
 }
 
 const mockControllerUUID = "df136476-12e9-11e4-8a70-b2227cce2b54"

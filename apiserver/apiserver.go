@@ -28,7 +28,6 @@ import (
 	"github.com/juju/juju/apiserver/apiserverhttp"
 	"github.com/juju/juju/apiserver/authentication"
 	"github.com/juju/juju/apiserver/authentication/jwt"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
 	"github.com/juju/juju/apiserver/common"
 	"github.com/juju/juju/apiserver/common/apihttp"
 	apiservererrors "github.com/juju/juju/apiserver/errors"
@@ -118,8 +117,8 @@ type Server struct {
 	logDir  string
 	facades *facade.Registry
 
-	localMacaroonAuthenticator macaroon.LocalMacaroonAuthenticator
-	jwtAuthenticator           jwt.Authenticator
+	stateAuthenticator *stateauthenticator.Authenticator
+	jwtAuthenticator   jwt.Authenticator
 
 	httpAuthenticators  []authentication.HTTPAuthenticator
 	loginAuthenticators []authentication.LoginAuthenticator
@@ -187,9 +186,9 @@ type ServerConfig struct {
 	// ControllerModelUUID is the ID for the controller model.
 	ControllerModelUUID coremodel.UUID
 
-	// LocalMacaroonAuthenticator is the request authenticator used for verifying
-	// local user macaroons.
-	LocalMacaroonAuthenticator macaroon.LocalMacaroonAuthenticator
+	// StateAuthenticator is the request authenticator used for authenticating
+	// local users (password) and agents (password).
+	StateAuthenticator *stateauthenticator.Authenticator
 
 	// JWTAuthenticator is the request authenticator used for validating jwt
 	// tokens when the controller has been bootstrapped with a trusted token
@@ -307,8 +306,8 @@ func (c ServerConfig) Validate() error {
 	if c.ControllerModelUUID == "" {
 		return errors.NotValidf("missing ControllerModelUUID")
 	}
-	if c.LocalMacaroonAuthenticator == nil {
-		return errors.NotValidf("missing local macaroon authenticator")
+	if c.StateAuthenticator == nil {
+		return errors.NotValidf("missing state authenticator")
 	}
 	if c.Clock == nil {
 		return errors.NotValidf("missing Clock")
@@ -409,8 +408,8 @@ func newServer(ctx context.Context, cfg ServerConfig) (_ *Server, err error) {
 		return nil, errors.Trace(err)
 	}
 
-	httpAuthenticators := []authentication.HTTPAuthenticator{cfg.LocalMacaroonAuthenticator, cfg.JWTAuthenticator}
-	loginAuthenticators := []authentication.LoginAuthenticator{cfg.LocalMacaroonAuthenticator, cfg.JWTAuthenticator}
+	httpAuthenticators := []authentication.HTTPAuthenticator{cfg.StateAuthenticator, cfg.JWTAuthenticator}
+	loginAuthenticators := []authentication.LoginAuthenticator{cfg.StateAuthenticator, cfg.JWTAuthenticator}
 
 	shared, err := newSharedServerContext(sharedServerConfig{
 		flightRecorder:           cfg.FlightRecorder,
@@ -451,7 +450,7 @@ func newServer(ctx context.Context, cfg ServerConfig) (_ *Server, err error) {
 		upgradeComplete:               cfg.UpgradeComplete,
 		facades:                       AllFacades(),
 		mux:                           cfg.Mux,
-		localMacaroonAuthenticator:    cfg.LocalMacaroonAuthenticator,
+		stateAuthenticator:            cfg.StateAuthenticator,
 		jwtAuthenticator:              cfg.JWTAuthenticator,
 		httpAuthenticators:            httpAuthenticators,
 		loginAuthenticators:           loginAuthenticators,

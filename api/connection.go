@@ -4,7 +4,6 @@
 package api
 
 import (
-	"context"
 	"crypto/tls"
 	"net"
 	"net/url"
@@ -15,7 +14,6 @@ import (
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
@@ -113,20 +111,6 @@ type conn struct {
 	// the proxy has already been started when placing in this var. This struct
 	// will take the responsibility of closing the proxy.
 	proxier Proxier
-}
-
-// Login implements the Login method of the Connection interface providing authentication
-// using basic auth or macaroons.
-//
-// TODO (alesstimec, wallyworld): This method should be removed and
-// a login provider should be used instead.
-func (c *conn) Login(ctx context.Context, name names.Tag, password, nonce string, ms []macaroon.Slice) error {
-	lp := NewLegacyLoginProvider(name, password, nonce, ms, c.cookieURL)
-	result, err := lp.Login(ctx, c)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	return c.setLoginResult(result)
 }
 
 func (c *conn) setLoginResult(p *LoginResultParams) error {

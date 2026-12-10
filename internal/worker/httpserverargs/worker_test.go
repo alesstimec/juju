@@ -16,7 +16,7 @@ import (
 	"github.com/juju/worker/v5/workertest"
 
 	"github.com/juju/juju/apiserver/apiserverhttp"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/internal/services"
@@ -39,7 +39,6 @@ func (s *workerConfigSuite) SetUpTest(c *tc.C) {
 	s.config = workerConfig{
 		controllerConfigService: &managedServices{},
 		accessService:           &managedServices{},
-		macaroonService:         &managedServices{},
 		domainServicesGetter:    &managedServices{},
 		mux:                     &apiserverhttp.Mux{},
 		clock:                   clock.WallClock,
@@ -85,14 +84,11 @@ func TestWorkerSuite(t *testing.T) {
 func startedAuthFunc(started chan struct{}) NewStateAuthenticatorFunc {
 	return func(
 		ctx context.Context,
-		controllerConfigService ControllerConfigService,
 		agentPasswordServiceGetter AgentPasswordServiceGetter,
 		accessService AccessService,
 		modelService ModelService,
-		macaroonService MacaroonService,
-		mux *apiserverhttp.Mux,
 		clock clock.Clock,
-	) (macaroon.LocalMacaroonAuthenticator, error) {
+	) (*stateauthenticator.Authenticator, error) {
 		defer close(started)
 		return nil, nil
 	}

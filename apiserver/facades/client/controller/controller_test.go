@@ -36,7 +36,6 @@ import (
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	internalservices "github.com/juju/juju/internal/services"
 	"github.com/juju/juju/internal/testing"
-	"github.com/juju/juju/internal/uuid"
 	jujujujutesting "github.com/juju/juju/juju/testing"
 	"github.com/juju/juju/rpc/params"
 	"github.com/juju/juju/rpc/rpcreflect"
@@ -607,44 +606,6 @@ func (s *controllerSuite) TestRemoveBlocksNotAll(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	err := s.controller.RemoveBlocks(c.Context(), params.RemoveBlocksArgs{})
 	c.Assert(err, tc.ErrorMatches, "not supported")
-}
-
-func (s *controllerSuite) TestInitiateMigrationInvalidMacaroons(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	modelUUID := tc.Must0(c, model.NewUUID)
-	args := params.InitiateMigrationArgs{
-		Specs: []params.MigrationSpec{
-			{
-				ModelTag: names.NewModelTag(modelUUID.String()).String(),
-				TargetInfo: params.MigrationTargetInfo{
-					ControllerTag: randomControllerTag(),
-					Addrs:         []string{"1.1.1.1:1111", "2.2.2.2:2222"},
-					CACert:        "cert",
-					AuthTag:       names.NewUserTag("admin").String(),
-					Macaroons:     "BLAH",
-				},
-			},
-		},
-	}
-	s.mockModelService.EXPECT().Model(gomock.Any(), modelUUID).Return(
-		model.Model{
-			UUID:      modelUUID,
-			Name:      "foo",
-			Qualifier: "admin",
-		}, nil,
-	)
-	out, err := s.controller.InitiateMigration(c.Context(), args)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(out.Results, tc.HasLen, 1)
-	result := out.Results[0]
-	c.Check(result.ModelTag, tc.Equals, args.Specs[0].ModelTag)
-	c.Check(result.Error, tc.ErrorMatches, "invalid macaroons: .+")
-}
-
-func randomControllerTag() string {
-	uuid := uuid.MustNewUUID().String()
-	return names.NewControllerTag(uuid).String()
 }
 
 func (s *controllerSuite) TestGrantControllerInvalidUserTag(c *tc.C) {

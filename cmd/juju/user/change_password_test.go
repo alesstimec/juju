@@ -93,7 +93,7 @@ func (s *ChangePasswordCommandSuite) assertAPICalls(c *tc.C, user, pass string) 
 }
 
 func (s *ChangePasswordCommandSuite) TestChangePassword(c *tc.C) {
-	context, args, err := s.run(c, "sekrit\nsekrit\n")
+	context, _, err := s.run(c, "sekrit\nsekrit\n")
 	c.Assert(err, tc.ErrorIsNil)
 	s.assertAPICalls(c, "current-user", "sekrit")
 	c.Assert(cmdtesting.Stdout(context), tc.Equals, "")
@@ -102,14 +102,16 @@ new password:
 type new password again: 
 Your password has been changed.
 `[1:])
-	// The command should have logged in without a password to get a macaroon.
-	c.Assert(args.AccountDetails, tc.DeepEquals, &jujuclient.AccountDetails{
-		User: "current-user",
-	})
+	// The password is wiped from the client store; the user must log
+	// in again with the new password.
+	account, err := s.store.AccountDetails("testing")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(account.User, tc.Equals, "current-user")
+	c.Check(account.Password, tc.Equals, "")
 }
 
 func (s *ChangePasswordCommandSuite) TestChangePasswordNoPrompt(c *tc.C) {
-	context, args, err := s.run(c, "sneaky-password\n", "--no-prompt")
+	context, _, err := s.run(c, "sneaky-password\n", "--no-prompt")
 	c.Assert(err, tc.ErrorIsNil)
 	s.assertAPICalls(c, "current-user", "sneaky-password")
 	c.Assert(cmdtesting.Stdout(context), tc.Equals, "")
@@ -117,10 +119,12 @@ func (s *ChangePasswordCommandSuite) TestChangePasswordNoPrompt(c *tc.C) {
 reading password from stdin...
 Your password has been changed.
 `[1:])
-	// The command should have logged in without a password to get a macaroon.
-	c.Assert(args.AccountDetails, tc.DeepEquals, &jujuclient.AccountDetails{
-		User: "current-user",
-	})
+	// The password is wiped from the client store; the user must log
+	// in again with the new password.
+	account, err := s.store.AccountDetails("testing")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(account.User, tc.Equals, "current-user")
+	c.Check(account.Password, tc.Equals, "")
 }
 
 func (s *ChangePasswordCommandSuite) TestChangePasswordFail(c *tc.C) {

@@ -13,7 +13,7 @@ import (
 	"github.com/juju/worker/v5/dependency"
 
 	"github.com/juju/juju/apiserver/apiserverhttp"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	"github.com/juju/juju/internal/services"
 	"github.com/juju/juju/internal/worker/common"
 )
@@ -60,7 +60,6 @@ func (config ManifoldConfig) start(context context.Context, getter dependency.Ge
 		domainServicesGetter:    domainServicesGetter,
 		controllerConfigService: controllerDomainServices.ControllerConfig(),
 		accessService:           controllerDomainServices.Access(),
-		macaroonService:         controllerDomainServices.Macaroon(),
 		modelService:            controllerDomainServices.Model(),
 		mux:                     apiserverhttp.NewMux(),
 		clock:                   config.Clock,
@@ -85,7 +84,7 @@ func Manifold(config ManifoldConfig) dependency.Manifold {
 
 var (
 	muxType           = reflect.TypeFor[*apiserverhttp.Mux]()
-	authenticatorType = reflect.TypeFor[macaroon.LocalMacaroonAuthenticator]()
+	authenticatorType = reflect.TypeFor[*stateauthenticator.Authenticator]()
 )
 
 func manifoldOutput(in worker.Worker, out any) error {

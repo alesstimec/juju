@@ -120,10 +120,9 @@ func (c *logoutCommand) logout(store jujuclient.ClientStore, controllerName stri
 		return errors.Trace(err)
 	}
 
-	// We first ensure that the user has a macaroon, which implies
-	// they know their password. If they have just bootstrapped,
-	// they will have a randomly generated password which they will
-	// be unaware of.
+	// We first ensure that the user knows their password. If they have
+	// just bootstrapped, they will have a randomly generated password
+	// which they will be unaware of.
 	if accountDetails.Password != "" && !c.Force {
 		return errors.New(`preventing account loss
 
@@ -137,10 +136,6 @@ If you are sure you want to log out, and it is safe to
 clear the credentials from the client, then you can run
 this command again with the "--force" option.
 `)
-	}
-
-	if err := c.ClearControllerMacaroons(c.ClientStore(), controllerName); err != nil {
-		return errors.Trace(err)
 	}
 
 	// Remove the account credentials.

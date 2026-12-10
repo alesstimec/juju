@@ -21,7 +21,6 @@ import (
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5"
 	"github.com/juju/worker/v5/workertest"
-	"gopkg.in/macaroon.v2"
 	goyaml "gopkg.in/yaml.v2"
 
 	"github.com/juju/juju/api"
@@ -1105,57 +1104,6 @@ func (s *Suite) TestMinionWaitInvalidReportCounts(c *tc.C) {
 	c.Check(err, tc.ErrorIs, coremigration.ErrMinionReportsInvalid)
 }
 
-func (s *Suite) assertAPIConnectWithMacaroon(c *tc.C, authUser names.UserTag) {
-	// Use ABORT because it involves an API connection to the target
-	// and is convenient.
-	status := s.makeStatus(coremigration.ABORT)
-	status.TargetInfo.User = authUser.Id()
-
-	// Set up macaroon based auth to the target.
-	mac, err := macaroon.New([]byte("secret"), []byte("id"), "location", macaroon.LatestVersion)
-	c.Assert(err, tc.ErrorIsNil)
-	macs := []macaroon.Slice{{mac}}
-	status.TargetInfo.Password = ""
-	status.TargetInfo.Macaroons = macs
-
-	s.modelMigrationService.queueStatus(status)
-
-	s.checkWorkerReturns(c, migrationmaster.ErrInactive)
-	var apiUser names.Tag
-	if authUser.IsLocal() {
-		apiUser = authUser
-	}
-	s.stub.CheckCalls(c, joinCalls(
-		watchStatusLockdownCalls,
-		[]testhelpers.StubCall{
-			{FuncName: "controllerConfigService.ControllerConfig", Args: nil},
-			{
-				FuncName: "apiOpen",
-				Args: []any{
-					&api.Info{
-						Addrs:     []string{"1.2.3.4:5"},
-						CACert:    "cert",
-						Tag:       apiUser,
-						Macaroons: macs, // <---
-					},
-					migration.ControllerDialOpts(nil),
-				},
-			},
-			abortCall,
-			apiCloseCall,
-			{FuncName: "modelMigrationService.SetMigrationPhase", Args: []any{coremigration.ABORTDONE}},
-		},
-	))
-}
-
-func (s *Suite) TestAPIConnectWithMacaroonLocalUser(c *tc.C) {
-	s.assertAPIConnectWithMacaroon(c, names.NewUserTag("admin"))
-}
-
-func (s *Suite) TestAPIConnectWithMacaroonExternalUser(c *tc.C) {
-	s.assertAPIConnectWithMacaroon(c, names.NewUserTag("fred@external"))
-}
-
 func (s *Suite) TestAPIConnectionWithToken(c *tc.C) {
 	// Use ABORT because it involves an API connection to the target
 	// and is convenient.
@@ -1164,7 +1112,6 @@ func (s *Suite) TestAPIConnectionWithToken(c *tc.C) {
 
 	// Set up token based auth to the target.
 	status.TargetInfo.Password = ""
-	status.TargetInfo.Macaroons = nil
 	status.TargetInfo.Token = "token"
 
 	s.modelMigrationService.queueStatus(status)

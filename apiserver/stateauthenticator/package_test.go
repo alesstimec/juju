@@ -3,5 +3,5 @@
 
 package stateauthenticator_test
 
-//go:generate go run github.com/canonical/gomock/mockgen -package stateauthenticator -destination services_mock_test.go github.com/juju/juju/apiserver/stateauthenticator ControllerConfigService,AccessService,MacaroonService,AgentAuthenticatorGetter,AgentPasswordServiceGetter
+//go:generate go run github.com/canonical/gomock/mockgen -package stateauthenticator -destination services_mock_test.go github.com/juju/juju/apiserver/stateauthenticator AccessService,AgentAuthenticatorGetter,AgentPasswordServiceGetter
 //go:generate go run github.com/canonical/gomock/mockgen -package stateauthenticator -destination authentication_mock_test.go github.com/juju/juju/apiserver/authentication EntityAuthenticator,AgentPasswordService

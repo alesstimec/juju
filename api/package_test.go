@@ -22,7 +22,6 @@ func (*ImportSuite) TestImports(c *tc.C) {
 
 	c.Assert(found, tc.SameContents, []string{
 		"api/base",
-		"api/macaroon",
 		"api/proxy/config",
 		"core/arch",
 		"core/backups",

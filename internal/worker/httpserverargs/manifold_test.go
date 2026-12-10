@@ -17,8 +17,7 @@ import (
 	"github.com/juju/worker/v5/workertest"
 
 	"github.com/juju/juju/apiserver/apiserverhttp"
-	"github.com/juju/juju/apiserver/authentication"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	accessservice "github.com/juju/juju/domain/access/service"
 	controllerconfigservice "github.com/juju/juju/domain/controllerconfig/service"
 	macaroonservice "github.com/juju/juju/domain/macaroon/service"
@@ -32,7 +31,7 @@ type ManifoldSuite struct {
 	config         httpserverargs.ManifoldConfig
 	manifold       dependency.Manifold
 	getter         dependency.Getter
-	authenticator  mockLocalMacaroonAuthenticator
+	authenticator  *stateauthenticator.Authenticator
 	domainServices stubDomainServices
 
 	stub testhelpers.Stub
@@ -44,6 +43,7 @@ func TestManifoldSuite(t *testing.T) {
 
 func (s *ManifoldSuite) SetUpTest(c *tc.C) {
 	s.domainServices = stubDomainServices{}
+	s.authenticator = &stateauthenticator.Authenticator{}
 	s.stub.ResetCalls()
 
 	s.getter = s.newGetter(nil)
@@ -65,19 +65,16 @@ func (s *ManifoldSuite) newGetter(overlay map[string]any) dependency.Getter {
 
 func (s *ManifoldSuite) newStateAuthenticator(
 	ctx context.Context,
-	controllerConfig httpserverargs.ControllerConfigService,
 	agentPasswordServiceGetter httpserverargs.AgentPasswordServiceGetter,
 	accessService httpserverargs.AccessService,
 	modelService httpserverargs.ModelService,
-	macaroonService httpserverargs.MacaroonService,
-	mux *apiserverhttp.Mux,
 	clock clock.Clock,
-) (macaroon.LocalMacaroonAuthenticator, error) {
+) (*stateauthenticator.Authenticator, error) {
 	s.stub.MethodCall(s, "NewStateAuthenticator", ctx, "")
 	if err := s.stub.NextErr(); err != nil {
 		return nil, err
 	}
-	return &s.authenticator, nil
+	return s.authenticator, nil
 }
 
 var expectedInputs = []string{"domain-services"}
@@ -110,8 +107,8 @@ func (s *ManifoldSuite) TestAuthenticatorOutput(c *tc.C) {
 	w := s.startWorkerClean(c)
 	defer workertest.CleanKill(c, w)
 
-	var auth1 authentication.RequestAuthenticator
-	var auth2 macaroon.LocalMacaroonAuthenticator
+	var auth1 *stateauthenticator.Authenticator
+	var auth2 *stateauthenticator.Authenticator
 	for _, out := range []any{&auth1, &auth2} {
 		err := s.manifold.Output(w, out)
 		c.Assert(err, tc.ErrorIsNil)
@@ -183,10 +180,6 @@ func (s *ManifoldSuite) TestValidate(c *tc.C) {
 			workertest.CleanKill(c, w)
 		}
 	}
-}
-
-type mockLocalMacaroonAuthenticator struct {
-	macaroon.LocalMacaroonAuthenticator
 }
 
 type stubDomainServices struct {

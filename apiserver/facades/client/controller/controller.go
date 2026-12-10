@@ -5,7 +5,6 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/api/client/usermanager"
@@ -670,12 +668,6 @@ func (c *ControllerAPI) initiateOneMigration(ctx context.Context, spec params.Mi
 	if err != nil {
 		return "", errors.Annotate(err, "auth tag")
 	}
-	var macs []macaroon.Slice
-	if specTarget.Macaroons != "" {
-		if err := json.Unmarshal([]byte(specTarget.Macaroons), &macs); err != nil {
-			return "", errors.Annotate(err, "invalid macaroons")
-		}
-	}
 	targetInfo := coremigration.TargetInfo{
 		ControllerUUID:  controllerTag.Id(),
 		ControllerAlias: specTarget.ControllerAlias,
@@ -683,7 +675,6 @@ func (c *ControllerAPI) initiateOneMigration(ctx context.Context, spec params.Mi
 		CACert:          specTarget.CACert,
 		User:            authTag.Id(),
 		Password:        specTarget.Password,
-		Macaroons:       macs,
 		SkipUserChecks:  specTarget.SkipUserChecks,
 		Token:           specTarget.Token,
 	}
@@ -936,12 +927,6 @@ func (c *ControllerAPI) runMigrationPrechecks(
 		}
 	}
 
-	harvested, err := migration.HarvestMigrationMacaroon(ctx, *targetInfo, client)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	*targetInfo = harvested
-
 	// The full envelope-based target prechecks run in the migrationmaster
 	// worker during QUIESCE (it owns the SerializedModelV2 envelope assembly).
 	// Here we only reject early, at "juju migrate" time, when the target is too
@@ -1094,10 +1079,9 @@ func targetToAPIInfo(ti *coremigration.TargetInfo) (*api.Info, error) {
 		return nil, errors.Errorf("user %q is not valid", ti.User)
 	}
 	info := &api.Info{
-		Addrs:     ti.Addrs,
-		CACert:    ti.CACert,
-		Password:  ti.Password,
-		Macaroons: ti.Macaroons,
+		Addrs:    ti.Addrs,
+		CACert:   ti.CACert,
+		Password: ti.Password,
 	}
 	// Only local users must be added to the api info.
 	// For external users, the tag needs to be left empty.

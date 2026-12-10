@@ -4,14 +4,12 @@
 package controller_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api/base"
 	apitesting "github.com/juju/juju/api/base/testing"
@@ -106,6 +104,23 @@ func (s *Suite) TestInitiateMigrationSkipUserChecks(c *tc.C) {
 	s.checkInitiateMigration(c, spec, false)
 }
 
+func (s *Suite) TestInitiateMigrationTokenOnly(c *tc.C) {
+	spec := makeSpec()
+	spec.TargetPassword = ""
+	s.checkInitiateMigration(c, spec, false)
+}
+
+func (s *Suite) TestInitiateMigrationMissingSecrets(c *tc.C) {
+	client, stub := makeInitiateMigrationClient(params.InitiateMigrationResults{})
+	spec := makeSpec()
+	spec.TargetPassword = ""
+	spec.TargetToken = ""
+	id, err := client.InitiateMigration(c.Context(), spec, false)
+	c.Check(id, tc.Equals, "")
+	c.Check(err, tc.ErrorMatches, "client-side validation failed: missing authentication secrets not valid")
+	c.Check(stub.Calls(), tc.HasLen, 0) // API call shouldn't have happened
+}
+
 func (s *Suite) checkInitiateMigration(c *tc.C, spec controller.MigrationSpec, dryRun bool) {
 	client, stub := makeInitiateMigrationClient(params.InitiateMigrationResults{
 		Results: []params.InitiateMigrationResult{{
@@ -123,14 +138,6 @@ func (s *Suite) checkInitiateMigration(c *tc.C, spec controller.MigrationSpec, d
 }
 
 func specToArgs(spec controller.MigrationSpec) params.InitiateMigrationArgs {
-	var macsJSON []byte
-	if len(spec.TargetMacaroons) > 0 {
-		var err error
-		macsJSON, err = json.Marshal(spec.TargetMacaroons)
-		if err != nil {
-			panic(err)
-		}
-	}
 	return params.InitiateMigrationArgs{
 		Specs: []params.MigrationSpec{{
 			ModelTag: names.NewModelTag(spec.ModelUUID).String(),
@@ -141,7 +148,6 @@ func specToArgs(spec controller.MigrationSpec) params.InitiateMigrationArgs {
 				CACert:          spec.TargetCACert,
 				AuthTag:         names.NewUserTag(spec.TargetUser).String(),
 				Password:        spec.TargetPassword,
-				Macaroons:       string(macsJSON),
 				Token:           spec.TargetToken,
 				SkipUserChecks:  spec.SkipUserChecks,
 			},
@@ -310,10 +316,6 @@ func makeInitiateMigrationClient(results params.InitiateMigrationResults) (
 }
 
 func makeSpec() controller.MigrationSpec {
-	mac, err := macaroon.New([]byte("secret"), []byte("id"), "location", macaroon.LatestVersion)
-	if err != nil {
-		panic(err)
-	}
 	return controller.MigrationSpec{
 		ModelUUID:             randomUUID(),
 		SkipUserChecks:        false,
@@ -323,7 +325,6 @@ func makeSpec() controller.MigrationSpec {
 		TargetCACert:          "cert",
 		TargetUser:            "someone",
 		TargetPassword:        "secret",
-		TargetMacaroons:       []macaroon.Slice{{mac}},
 		TargetToken:           "token",
 	}
 }
@@ -624,19 +625,12 @@ func (s *Suite) TestGetControllerAccess(c *tc.C) {
 
 func (s *Suite) TestValidateMigrationCredentials(c *tc.C) {
 	spec := makeSpec()
-	spec.TargetMacaroons = nil
 	spec.TargetPassword = ""
 	spec.TargetToken = ""
 	err := spec.Validate()
 	c.Assert(err, tc.ErrorMatches, "missing authentication secrets not valid")
 
-	// Valid with a macaroon.
-	spec.TargetMacaroons = []macaroon.Slice{{}}
-	err = spec.Validate()
-	c.Assert(err, tc.ErrorIsNil)
-
 	// Valid with a password.
-	spec.TargetMacaroons = nil
 	spec.TargetPassword = "password"
 	err = spec.Validate()
 	c.Assert(err, tc.ErrorIsNil)

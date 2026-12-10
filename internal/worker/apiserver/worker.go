@@ -15,7 +15,7 @@ import (
 	"github.com/juju/juju/apiserver"
 	"github.com/juju/juju/apiserver/apiserverhttp"
 	"github.com/juju/juju/apiserver/authentication/jwt"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	"github.com/juju/juju/core/auditlog"
 	corebackups "github.com/juju/juju/core/backups"
 	"github.com/juju/juju/core/changestream"
@@ -43,7 +43,7 @@ type Config struct {
 
 	Clock                             clock.Clock
 	Mux                               *apiserverhttp.Mux
-	LocalMacaroonAuthenticator        macaroon.LocalMacaroonAuthenticator
+	StateAuthenticator                *stateauthenticator.Authenticator
 	JWTParser                         *jwtparser.Parser
 	LeaseManager                      lease.Manager
 	FlightRecorder                    flightrecorder.FlightRecorder
@@ -100,8 +100,8 @@ func (config Config) Validate() error {
 	if config.Mux == nil {
 		return errors.NotValidf("nil Mux")
 	}
-	if config.LocalMacaroonAuthenticator == nil {
-		return errors.NotValidf("nil LocalMacaroonAuthenticator")
+	if config.StateAuthenticator == nil {
+		return errors.NotValidf("nil StateAuthenticator")
 	}
 	if config.LeaseManager == nil {
 		return errors.NotValidf("nil LeaseManager")
@@ -199,7 +199,7 @@ func NewWorker(ctx context.Context, config Config) (worker.Worker, error) {
 		Mux:                           config.Mux,
 		ControllerUUID:                controllerConfig.ControllerUUID(),
 		ControllerModelUUID:           controllerModel.UUID,
-		LocalMacaroonAuthenticator:    config.LocalMacaroonAuthenticator,
+		StateAuthenticator:            config.StateAuthenticator,
 		JWTAuthenticator:              jwt.NewAuthenticator(config.JWTParser),
 		UpgradeComplete:               config.UpgradeComplete,
 		PublicDNSName:                 controllerConfig.AutocertDNSName(),

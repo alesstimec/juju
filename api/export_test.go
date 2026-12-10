@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/clock"
+	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 
@@ -93,4 +94,20 @@ func NewTestingConnection(c *tc.C, params TestingConnectionParams) Connection {
 		bakeryClient:   httpbakery.NewClient(),
 	}
 	return conn
+}
+
+// LoginWithProvider runs the given login provider against the connection and
+// applies the resulting login parameters to the connection, mirroring what
+// api.Open does during a real login. It is intended for tests that need to
+// exercise the login flow against a testing connection.
+func LoginWithProvider(c *tc.C, connection Connection, provider LoginProvider) error {
+	cn, ok := connection.(*conn)
+	if !ok {
+		return errors.New("not a *conn")
+	}
+	result, err := provider.Login(c.Context(), cn)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	return cn.setLoginResult(result)
 }

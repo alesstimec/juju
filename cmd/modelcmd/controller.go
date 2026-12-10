@@ -4,16 +4,17 @@
 package modelcmd
 
 import (
+	"bufio"
 	"context"
 	"fmt"
-	"net/http"
+	"io"
 	"os"
 	"sort"
 	"strings"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
+	"golang.org/x/crypto/ssh/terminal"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/api/client/modelmanager"
@@ -206,22 +207,6 @@ func (c *ControllerCommandBase) ControllerName() (string, error) {
 		return "", errors.Trace(err)
 	}
 	return c._controllerName, nil
-}
-
-func (c *ControllerCommandBase) BakeryClient() (*httpbakery.Client, error) {
-	controllerName, err := c.ControllerName()
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return c.CommandBase.BakeryClient(c.ClientStore(), controllerName)
-}
-
-func (c *ControllerCommandBase) CookieJar() (http.CookieJar, error) {
-	controllerName, err := c.ControllerName()
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return c.CommandBase.CookieJar(c.ClientStore(), controllerName)
 }
 
 // NewModelManagerAPIClient returns an API client for the
@@ -561,4 +546,33 @@ quit:
 		ctxt.Infof("Neither client nor controller specified - nothing to do.")
 	}
 	return nil
+}
+
+func readLine(stdin io.Reader) (string, error) {
+	// Read one byte at a time to avoid reading beyond the delimiter.
+	line, err := bufio.NewReader(byteAtATimeReader{stdin}).ReadString('\n')
+	if err != nil {
+		return "", errors.Trace(err)
+	}
+	return line[:len(line)-1], nil
+}
+
+func readPassword(stdin io.Reader) (string, error) {
+	if f, ok := stdin.(*os.File); ok && terminal.IsTerminal(int(f.Fd())) {
+		password, err := terminal.ReadPassword(int(f.Fd()))
+		if err != nil {
+			return "", errors.Trace(err)
+		}
+		return string(password), nil
+	}
+	return readLine(stdin)
+}
+
+type byteAtATimeReader struct {
+	io.Reader
+}
+
+// Read is part of the io.Reader interface.
+func (r byteAtATimeReader) Read(out []byte) (int, error) {
+	return r.Reader.Read(out[:1])
 }

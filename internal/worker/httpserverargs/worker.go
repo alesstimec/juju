@@ -5,10 +5,7 @@ package httpserverargs
 
 import (
 	"context"
-	"time"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/dbrootkeystore"
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/worker/v5"
@@ -17,7 +14,7 @@ import (
 
 	"github.com/juju/juju/apiserver/apiserverhttp"
 	"github.com/juju/juju/apiserver/authentication"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	"github.com/juju/juju/controller"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/permission"
@@ -30,7 +27,6 @@ type workerConfig struct {
 	domainServicesGetter    DomainServicesGetter
 	controllerConfigService ControllerConfigService
 	accessService           AccessService
-	macaroonService         MacaroonService
 	modelService            ModelService
 	mux                     *apiserverhttp.Mux
 	clock                   clock.Clock
@@ -62,7 +58,7 @@ func (w workerConfig) Validate() error {
 type argsWorker struct {
 	catacomb        catacomb.Catacomb
 	cfg             workerConfig
-	authenticator   macaroon.LocalMacaroonAuthenticator
+	authenticator   *stateauthenticator.Authenticator
 	managedServices *managedServices
 }
 
@@ -76,7 +72,6 @@ func newWorker(cfg workerConfig) (worker.Worker, error) {
 			cfg.domainServicesGetter,
 			cfg.controllerConfigService,
 			cfg.accessService,
-			cfg.macaroonService,
 			cfg.modelService,
 		),
 	}
@@ -96,10 +91,7 @@ func newWorker(cfg workerConfig) (worker.Worker, error) {
 		w.catacomb.Context(context.Background()),
 		w.managedServices,
 		w.managedServices,
-		w.managedServices,
 		cfg.modelService,
-		w.managedServices,
-		w.cfg.mux,
 		w.cfg.clock,
 	)
 	if err != nil {
@@ -135,7 +127,6 @@ type managedServices struct {
 	domainServicesGetter    DomainServicesGetter
 	controllerConfigService ControllerConfigService
 	accessService           AccessService
-	macaroonService         MacaroonService
 	modelService            ModelService
 }
 
@@ -143,14 +134,12 @@ func newManagedServices(
 	domainServicesGetter DomainServicesGetter,
 	controllerConfigService ControllerConfigService,
 	accessService AccessService,
-	macaroonService MacaroonService,
 	modelService ModelService,
 ) *managedServices {
 	w := &managedServices{
 		domainServicesGetter:    domainServicesGetter,
 		controllerConfigService: controllerConfigService,
 		accessService:           accessService,
-		macaroonService:         macaroonService,
 		modelService:            modelService,
 	}
 	w.tomb.Go(func() error {
@@ -190,52 +179,6 @@ func (b *managedServices) ReadUserAccessLevelForTarget(
 // given name.
 func (b *managedServices) UpdateLastModelLogin(ctx context.Context, name coreuser.Name, modelUUID coremodel.UUID) error {
 	return b.accessService.UpdateLastModelLogin(b.tomb.Context(ctx), name, modelUUID)
-}
-
-// GetLocalUsersKey returns the key pair used with the local users bakery.
-func (b *managedServices) GetLocalUsersKey(ctx context.Context) (*bakery.KeyPair, error) {
-	return b.macaroonService.GetLocalUsersKey(b.tomb.Context(ctx))
-}
-
-// GetLocalUsersThirdPartyKey returns the third party key pair used with the local users bakery.
-func (b *managedServices) GetLocalUsersThirdPartyKey(ctx context.Context) (*bakery.KeyPair, error) {
-	return b.macaroonService.GetLocalUsersThirdPartyKey(b.tomb.Context(ctx))
-}
-
-// GetExternalUsersThirdPartyKey returns the third party key pair used with the external users bakery.
-func (b *managedServices) GetExternalUsersThirdPartyKey(ctx context.Context) (*bakery.KeyPair, error) {
-	return b.macaroonService.GetExternalUsersThirdPartyKey(b.tomb.Context(ctx))
-}
-
-// GetKeyContext (dbrootkeystore.GetKeyContext) gets the key
-// with a given id.
-//
-// To satisfy dbrootkeystore.ContextBacking specification,
-// if not key is found, a bakery.ErrNotFound error is returned.
-func (b *managedServices) GetKeyContext(ctx context.Context, id []byte) (dbrootkeystore.RootKey, error) {
-	return b.macaroonService.GetKeyContext(b.tomb.Context(ctx), id)
-}
-
-// FindLatestKeyContext (dbrootkeystore.FindLatestKeyContext) returns
-// the most recently created root key k following all
-// the conditions:
-//
-// k.Created >= createdAfter
-// k.Expires >= expiresAfter
-// k.Expires <= expiresBefore
-//
-// To satisfy dbrootkeystore.FindLatestKeyContext specification,
-// if no such key is found, the zero root key is returned with a
-// nil error
-func (b *managedServices) FindLatestKeyContext(ctx context.Context, createdAfter, expiresAfter, expiresBefore time.Time) (dbrootkeystore.RootKey, error) {
-	return b.macaroonService.FindLatestKeyContext(b.tomb.Context(ctx), createdAfter, expiresAfter, expiresBefore)
-}
-
-// InsertKeyContext (dbrootkeystore.InsertKeyContext) inserts
-// the given root key into state. If a key with matching
-// id already exists, return a macaroonerrors.KeyAlreadyExists error.
-func (b *managedServices) InsertKeyContext(ctx context.Context, key dbrootkeystore.RootKey) error {
-	return b.macaroonService.InsertKeyContext(b.tomb.Context(ctx), key)
 }
 
 // GetAgentPasswordServiceForModel returns a AgentPasswordService for the given

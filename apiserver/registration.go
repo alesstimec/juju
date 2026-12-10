@@ -10,12 +10,9 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
-	apimacaroon "github.com/juju/juju/api/macaroon"
 	internalhttp "github.com/juju/juju/apiserver/internal/http"
 	coreuser "github.com/juju/juju/core/user"
 	usererrors "github.com/juju/juju/domain/access/errors"
@@ -50,7 +47,7 @@ func (h *registerUserHandler) ServeHTTP(w http.ResponseWriter, req *http.Request
 		}
 		return
 	}
-	userTag, response, err := h.processPost(
+	_, response, err := h.processPost(
 		req,
 		domainServices.ModelInfo(),
 		domainServices.Proxy(),
@@ -63,24 +60,6 @@ func (h *registerUserHandler) ServeHTTP(w http.ResponseWriter, req *http.Request
 		}
 		return
 	}
-
-	// Set a short-lived macaroon as a cookie on the response,
-	// which the client can use to obtain a discharge macaroon.
-	m, err := h.ctxt.srv.localMacaroonAuthenticator.CreateLocalLoginMacaroon(req.Context(), userTag, httpbakery.RequestVersion(req))
-	if err != nil {
-		if err := sendError(w, err); err != nil {
-			logger.Errorf(req.Context(), "%v", err)
-		}
-		return
-	}
-	cookie, err := httpbakery.NewCookie(apimacaroon.MacaroonNamespace, macaroon.Slice{m})
-	if err != nil {
-		if err := sendError(w, err); err != nil {
-			logger.Errorf(req.Context(), "%v", err)
-		}
-		return
-	}
-	http.SetCookie(w, cookie)
 
 	if err := internalhttp.SendStatusAndJSON(w, http.StatusOK, response); err != nil {
 		logger.Errorf(req.Context(), "%v", err)

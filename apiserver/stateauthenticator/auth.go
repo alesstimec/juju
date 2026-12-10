@@ -6,29 +6,25 @@ package stateauthenticator
 import (
 	"context"
 	"net/http"
-	"strconv"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/dbrootkeystore"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
-	"github.com/juju/juju/apiserver/apiserverhttp"
 	"github.com/juju/juju/apiserver/authentication"
 	"github.com/juju/juju/apiserver/common"
 	apiservererrors "github.com/juju/juju/apiserver/errors"
 	"github.com/juju/juju/apiserver/httpcontext"
-	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/user"
 	machineerrors "github.com/juju/juju/domain/machine/errors"
+	internallogger "github.com/juju/juju/internal/logger"
 	"github.com/juju/juju/rpc/params"
 )
+
+var logger = internallogger.GetLogger("juju.apiserver.stateauthenticator")
 
 // AgentPasswordServiceGetter defines the methods required to get an
 // AgentPasswordService for a model.
@@ -54,23 +50,10 @@ var AgentTags = []string{
 type Authenticator struct {
 	authContext *authContext
 
-	controllerConfigService             ControllerConfigService
 	agentPasswordServiceGetter          AgentPasswordServiceGetter
 	controllerModelAgentPasswordService authentication.AgentPasswordService
 
 	controllerModelUUID model.UUID
-}
-
-// ControllerConfigService is an interface that can be implemented by
-// types that can return a controller config.
-type ControllerConfigService interface {
-	ControllerConfig(context.Context) (controller.Config, error)
-}
-
-// MacaroonService defines the method required to manage macaroons.
-type MacaroonService interface {
-	dbrootkeystore.ContextBacking
-	BakeryConfigService
 }
 
 // MachineServiceGetter defines the methods required to get a MachineService
@@ -87,35 +70,20 @@ type MachineService interface {
 	IsMachineController(ctx context.Context, name machine.Name) (bool, error)
 }
 
-type BakeryConfigService interface {
-	GetLocalUsersKey(context.Context) (*bakery.KeyPair, error)
-	GetLocalUsersThirdPartyKey(context.Context) (*bakery.KeyPair, error)
-	GetExternalUsersThirdPartyKey(context.Context) (*bakery.KeyPair, error)
-}
-
 // NewAuthenticator returns a new Authenticator using the given StatePool.
 func NewAuthenticator(
 	ctx context.Context,
 	controllerModelUUID model.UUID,
-	controllerConfigService ControllerConfigService,
 	agentPasswordServiceGetter AgentPasswordServiceGetter,
 	accessService AccessService,
-	macaroonService MacaroonService,
 	agentAuthGetter AgentAuthenticatorGetter,
 	clock clock.Clock,
 ) (*Authenticator, error) {
-	authContext, err := newAuthContext(
-		ctx,
-		controllerModelUUID,
-		controllerConfigService,
+	authContext := newAuthContext(
 		accessService,
-		macaroonService,
 		agentAuthGetter,
 		clock,
 	)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
 
 	controllerModelAgentPasswordService, err := agentPasswordServiceGetter.GetAgentPasswordServiceForModel(ctx, controllerModelUUID)
 	if err != nil {
@@ -126,57 +94,10 @@ func NewAuthenticator(
 		authContext: authContext,
 
 		agentPasswordServiceGetter:          agentPasswordServiceGetter,
-		controllerConfigService:             controllerConfigService,
 		controllerModelAgentPasswordService: controllerModelAgentPasswordService,
 
 		controllerModelUUID: controllerModelUUID,
 	}, nil
-}
-
-// Maintain periodically expires local login interactions.
-func (a *Authenticator) Maintain(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-a.authContext.clock.After(authentication.LocalLoginInteractionTimeout):
-			now := a.authContext.clock.Now()
-			a.authContext.localUserInteractions.Expire(now)
-		}
-	}
-}
-
-// CreateLocalLoginMacaroon is part of the
-// httpcontext.LocalMacaroonAuthenticator interface.
-func (a *Authenticator) CreateLocalLoginMacaroon(ctx context.Context, tag names.UserTag, version bakery.Version) (*macaroon.Macaroon, error) {
-	mac, err := a.authContext.CreateLocalLoginMacaroon(ctx, tag, version)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return mac.M(), nil
-}
-
-// CreateMigrationMacaroon is part of the macaroon.LocalMacaroonAuthenticator
-// interface. It mints a directly-presentable 24h login macaroon for the given
-// user so the migrationmaster worker can reconnect to this controller without
-// a discharge ceremony.
-func (a *Authenticator) CreateMigrationMacaroon(ctx context.Context, tag names.UserTag, version bakery.Version) (*macaroon.Macaroon, error) {
-	mac, err := a.authContext.CreateMigrationMacaroon(ctx, tag, version)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return mac.M(), nil
-}
-
-// AddHandlers adds the handlers to the given mux for handling local
-// macaroon logins.
-func (a *Authenticator) AddHandlers(mux *apiserverhttp.Mux) error {
-	h := &localLoginHandlers{
-		authCtxt:   a.authContext,
-		userTokens: map[string]string{},
-	}
-	h.AddHandlers(mux)
-	return nil
 }
 
 // Authenticate is part of the httpcontext.Authenticator interface.
@@ -192,10 +113,8 @@ func (a *Authenticator) Authenticate(req *http.Request) (authentication.AuthInfo
 	}
 
 	authParams := authentication.AuthParams{
-		Credentials:   loginRequest.Credentials,
-		Nonce:         loginRequest.Nonce,
-		Macaroons:     loginRequest.Macaroons,
-		BakeryVersion: loginRequest.BakeryVersion,
+		Credentials: loginRequest.Credentials,
+		Nonce:       loginRequest.Nonce,
 	}
 	if loginRequest.AuthTag != "" {
 		authParams.AuthTag, err = names.ParseTag(loginRequest.AuthTag)
@@ -235,8 +154,7 @@ func (a *Authenticator) AuthenticateLoginRequest(
 		return authInfo, nil
 	}
 
-	var dischargeRequired *apiservererrors.DischargeRequiredError
-	if errors.As(err, &dischargeRequired) || errors.Is(err, errors.NotProvisioned) {
+	if errors.Is(err, errors.NotProvisioned) {
 		return authentication.AuthInfo{}, errors.Trace(err)
 	}
 
@@ -316,10 +234,9 @@ func (a *Authenticator) checkCreds(
 // TODO(axw) we shouldn't be using params types here.
 func LoginRequest(req *http.Request) (params.LoginRequest, error) {
 	authHeader := req.Header.Get("Authorization")
-	macaroons := httpbakery.RequestMacaroons(req)
 
 	if authHeader == "" {
-		return params.LoginRequest{Macaroons: macaroons}, nil
+		return params.LoginRequest{}, nil
 	}
 	username, password, ok := req.BasicAuth()
 	if !ok {
@@ -332,13 +249,10 @@ func LoginRequest(req *http.Request) (params.LoginRequest, error) {
 		return params.LoginRequest{}, errors.Trace(err)
 	}
 
-	bakeryVersion, _ := strconv.Atoi(req.Header.Get(httpbakery.BakeryProtocolHeader))
 	loginRequest := params.LoginRequest{
-		AuthTag:       username,
-		Credentials:   password,
-		Nonce:         req.Header.Get(params.MachineNonceHeader),
-		Macaroons:     macaroons,
-		BakeryVersion: bakery.Version(bakeryVersion),
+		AuthTag:     username,
+		Credentials: password,
+		Nonce:       req.Header.Get(params.MachineNonceHeader),
 	}
 	// Default client version to 2 since older 2.x clients
 	// don't send this field.

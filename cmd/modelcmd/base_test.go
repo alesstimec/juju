@@ -7,20 +7,14 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/canonical/gomock/gomock"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	cookiejar "github.com/juju/persistent-cookiejar"
 	"github.com/juju/tc"
-	"gopkg.in/macaroon-bakery.v2/httpbakery"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/api/base"
@@ -38,7 +32,6 @@ import (
 	"github.com/juju/juju/internal/pki"
 	"github.com/juju/juju/internal/testhelpers"
 	coretesting "github.com/juju/juju/internal/testing"
-	jujutesting "github.com/juju/juju/juju/testing"
 	"github.com/juju/juju/rpc/params"
 )
 
@@ -397,6 +390,98 @@ func (s *BaseCommandSuite) TestNewAPIConnectionParams(c *tc.C) {
 	c.Assert(params.DialOpts.LoginProvider, tc.IsNil)
 }
 
+// TestNewAPIConnectionParamsSavedLocalUserNoPassword verifies that a saved
+// local user with no stored password gets a lazy user-pass login provider
+// that prompts for the password on login, rather than attempting an
+// anonymous or empty-credential login.
+func (s *BaseCommandSuite) TestNewAPIConnectionParamsSavedLocalUserNoPassword(c *tc.C) {
+	baseCmd := new(modelcmd.ModelCommandBase)
+	modelcmd.InitContexts(&cmd.Context{Stderr: io.Discard}, baseCmd)
+	modelcmd.SetRunStarted(baseCmd)
+	s.store.Accounts["foo"] = jujuclient.AccountDetails{
+		User: "bob",
+	}
+	account := s.store.Accounts["foo"]
+	params, err := baseCmd.NewAPIConnectionParams(s.store, s.store.CurrentControllerName, "", &account)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(params.DialOpts.LoginProvider, tc.Not(tc.IsNil))
+	c.Assert(params.DialOpts.LoginProvider.String(), tc.Equals, "UserPassLoginProvider")
+}
+
+// TestNewAPIRootSavedLocalUserPromptsPassword verifies that connecting to a
+// saved local controller with no stored password executes the real lazy
+// login provider, prompting for the password via the command context's
+// stdin, and that the acquired password is persisted back to the account.
+func (s *BaseCommandSuite) TestNewAPIRootSavedLocalUserPromptsPassword(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	conn := mocks.NewMockConnection(ctrl)
+	// The lazy login provider performs a real Login RPC. Capture the
+	// credentials it sends so we can assert the prompted password was used.
+	var promptedPassword string
+	conn.EXPECT().
+		APICall(
+			gomock.Any(),
+			"Admin",
+			gomock.Any(),
+			gomock.Any(),
+			"Login",
+			gomock.Any(),
+			gomock.Any(),
+		).
+		DoAndReturn(func(_ context.Context, _ string, _ int, _ string, _ string, req any, response any) error {
+			loginReq := req.(*params.LoginRequest)
+			promptedPassword = loginReq.Credentials
+			c.Check(loginReq.AuthTag, tc.Equals, names.NewUserTag("bob").String())
+			result := response.(*params.LoginResult)
+			result.ControllerTag = coretesting.ControllerTag.String()
+			result.ModelTag = coretesting.ModelTag.String()
+			result.ServerVersion = "2.3-rc2"
+			result.UserInfo = &params.AuthUserInfo{
+				Identity:         names.NewUserTag("bob").String(),
+				ControllerAccess: "superuser",
+			}
+			return nil
+		})
+	conn.EXPECT().AuthTag().Return(names.NewUserTag("bob")).MinTimes(1)
+	conn.EXPECT().APIHostPorts()
+	conn.EXPECT().ServerVersion()
+	conn.EXPECT().Addr()
+	conn.EXPECT().IPAddr()
+	conn.EXPECT().PublicDNSName()
+	conn.EXPECT().IsProxied()
+	conn.EXPECT().ControllerAccess().Return("superuser").MinTimes(1)
+
+	s.store.Accounts["foo"] = jujuclient.AccountDetails{
+		User: "bob",
+	}
+
+	baseCmd := new(modelcmd.ModelCommandBase)
+	baseCmd.SetClientStore(s.store)
+	baseCmd.SetAPIOpen(func(_ context.Context, info *api.Info, opts api.DialOpts) (api.Connection, error) {
+		_, err := opts.LoginProvider.Login(c.Context(), conn)
+		return conn, err
+	})
+	stdin := strings.NewReader("s3cret\n")
+	modelcmd.InitContexts(&cmd.Context{
+		Stdin:  stdin,
+		Stderr: io.Discard,
+	}, baseCmd)
+	modelcmd.SetRunStarted(baseCmd)
+
+	c.Assert(baseCmd.SetModelIdentifier("foo:admin/badmodel", false), tc.ErrorIsNil)
+
+	_, err := baseCmd.NewAPIRoot(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(promptedPassword, tc.Equals, "s3cret")
+
+	// The acquired password is persisted back to the account details.
+	stored, err := s.store.AccountDetails("foo")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(stored.Password, tc.Equals, "s3cret")
+}
+
 // TestNewAPIConnectionParamsWithOAuthController is similar
 // to TestNewAPIConnectionParams but verifies that when
 // connecting to a controller supporting OIDC, we default
@@ -583,136 +668,4 @@ func (p *mockEnvironProvider) FinalizeCredential(
 
 func (p *mockEnvironProvider) CredentialSchemas() map[cloud.AuthType]cloud.CredentialSchema {
 	return map[cloud.AuthType]cloud.CredentialSchema{cloud.EmptyAuthType: {}}
-}
-
-type OpenAPIFuncSuite struct {
-	testhelpers.IsolationSuite
-	store *jujuclient.MemStore
-}
-
-func TestOpenAPIFuncSuite(t *testing.T) {
-	tc.Run(t, &OpenAPIFuncSuite{})
-}
-
-func (s *OpenAPIFuncSuite) SetUpTest(c *tc.C) {
-	s.IsolationSuite.SetUpTest(c)
-
-	s.store = jujuclient.NewMemStore()
-}
-
-func (s *OpenAPIFuncSuite) TestOpenAPIFunc(c *tc.C) {
-	var (
-		expected = &api.Info{
-			Password:  "meshuggah",
-			Macaroons: []macaroon.Slice{{}},
-		}
-		received *api.Info
-	)
-	origin := func(ctx context.Context, info *api.Info, dialOpts api.DialOpts) (api.Connection, error) {
-		received = info
-		return nil, nil
-	}
-	openFunc := modelcmd.OpenAPIFuncWithMacaroons(origin, s.store, "foo")
-	_, err := openFunc(c.Context(), expected, api.DialOpts{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(received, tc.DeepEquals, expected)
-}
-
-func (s *OpenAPIFuncSuite) TestOpenAPIFuncWithNoPassword(c *tc.C) {
-	var (
-		expected = &api.Info{
-			Macaroons: []macaroon.Slice{{}},
-		}
-		received *api.Info
-	)
-	origin := func(ctx context.Context, info *api.Info, dialOpts api.DialOpts) (api.Connection, error) {
-		received = info
-		return nil, nil
-	}
-	openFunc := modelcmd.OpenAPIFuncWithMacaroons(origin, s.store, "foo")
-	_, err := openFunc(c.Context(), expected, api.DialOpts{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(received, tc.DeepEquals, expected)
-}
-
-func (s *OpenAPIFuncSuite) TestOpenAPIFuncWithNoMacaroons(c *tc.C) {
-	var (
-		expected = &api.Info{
-			Password: "meshuggah",
-		}
-		received *api.Info
-	)
-	origin := func(ctx context.Context, info *api.Info, dialOpts api.DialOpts) (api.Connection, error) {
-		received = info
-		return nil, nil
-	}
-	openFunc := modelcmd.OpenAPIFuncWithMacaroons(origin, s.store, "foo")
-	_, err := openFunc(c.Context(), expected, api.DialOpts{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(received, tc.DeepEquals, expected)
-}
-
-func (s *OpenAPIFuncSuite) TestOpenAPIFuncUsesStore(c *tc.C) {
-	mac, err := jujutesting.NewMacaroon("id")
-	c.Assert(err, tc.ErrorIsNil)
-	jar, err := cookiejar.New(nil)
-	c.Assert(err, tc.ErrorIsNil)
-
-	addCookie(c, jar, mac, api.CookieURLFromHost("foo"))
-	s.store.CookieJars["foo"] = jar
-
-	var (
-		expected = &api.Info{
-			ControllerUUID: "foo",
-			Macaroons:      []macaroon.Slice{{mac}},
-		}
-		received *api.Info
-	)
-	origin := func(ctx context.Context, info *api.Info, dialOpts api.DialOpts) (api.Connection, error) {
-		received = info
-		return nil, nil
-	}
-	openFunc := modelcmd.OpenAPIFuncWithMacaroons(origin, s.store, "foo")
-	_, err = openFunc(c.Context(), &api.Info{
-		ControllerUUID: "foo",
-	}, api.DialOpts{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(received, tc.DeepEquals, expected)
-}
-
-func (s *OpenAPIFuncSuite) TestOpenAPIFuncUsesStoreWithSNIHost(c *tc.C) {
-	mac, err := jujutesting.NewMacaroon("id")
-	c.Assert(err, tc.ErrorIsNil)
-	jar, err := cookiejar.New(nil)
-	c.Assert(err, tc.ErrorIsNil)
-
-	addCookie(c, jar, mac, api.CookieURLFromHost("foo"))
-	s.store.CookieJars["foo"] = jar
-
-	var (
-		expected = &api.Info{
-			SNIHostName:    "foo",
-			ControllerUUID: "bar",
-			Macaroons:      []macaroon.Slice{{mac}},
-		}
-		received *api.Info
-	)
-	origin := func(ctx context.Context, info *api.Info, dialOpts api.DialOpts) (api.Connection, error) {
-		received = info
-		return nil, nil
-	}
-	openFunc := modelcmd.OpenAPIFuncWithMacaroons(origin, s.store, "foo")
-	_, err = openFunc(c.Context(), &api.Info{
-		SNIHostName:    "foo",
-		ControllerUUID: "bar",
-	}, api.DialOpts{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(received, tc.DeepEquals, expected)
-}
-
-func addCookie(c *tc.C, jar http.CookieJar, mac *macaroon.Macaroon, url *url.URL) {
-	cookie, err := httpbakery.NewCookie(nil, macaroon.Slice{mac})
-	c.Assert(err, tc.ErrorIsNil)
-	cookie.Expires = time.Now().Add(time.Hour) // only persistent cookies are stored
-	jar.SetCookies(url, []*http.Cookie{cookie})
 }

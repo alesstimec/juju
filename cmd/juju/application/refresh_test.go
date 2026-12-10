@@ -31,7 +31,6 @@ import (
 	"github.com/juju/juju/cmd/juju/application/deployer"
 	"github.com/juju/juju/cmd/juju/application/store"
 	apputils "github.com/juju/juju/cmd/juju/application/utils"
-	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
 	"github.com/juju/juju/core/arch"
 	corebase "github.com/juju/juju/core/base"
@@ -653,14 +652,6 @@ func (s *RefreshSuite) TestSwitchToLocalNotFound(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, ".*no such file or directory")
 	_, err = s.runRefresh(c, "riak", "--switch", myriakPath)
 	c.Assert(err, tc.ErrorMatches, ".*file does not exist")
-}
-
-func (s *RefreshSuite) TestUpgradeWithTermsNotSigned(c *tc.C) {
-	termsRequiredError := &common.TermsRequiredError{Terms: []string{"term/1", "term/2"}}
-	s.charmAdder.SetErrors(termsRequiredError)
-	expectedError := `Declined: some terms require agreement. Try: "juju agree term/1 term/2"`
-	_, err := s.runRefresh(c, "terms1")
-	c.Assert(err, tc.ErrorMatches, expectedError)
 }
 
 func (s *RefreshSuite) TestRespectsLocalRevisionWhenPossible(c *tc.C) {

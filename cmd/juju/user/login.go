@@ -14,7 +14,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
@@ -22,7 +21,6 @@ import (
 	"gopkg.in/httprequest.v1"
 
 	"github.com/juju/juju/api"
-	"github.com/juju/juju/api/authentication"
 	apibase "github.com/juju/juju/api/base"
 	"github.com/juju/juju/api/client/modelmanager"
 	"github.com/juju/juju/api/jujuclient"
@@ -61,12 +59,6 @@ verifies that login.
   standard input.
 - Trust an unverified CA for a public controller: ` + "`--trust`" + ` applies
   only with ` + "`--no-prompt`" + `.
-
-For a local password login, the controller issues a macaroon valid for
-24 hours (OpenID Connect and external logins use identity-provider tokens
-instead). After expiry, commands that read only the local client store
-still run, while controller requests prompt to re-authenticate or require
-logging in again.
 
 Further reading:
 
@@ -121,10 +113,6 @@ type loginCommand struct {
 	// the controller does not necessarily exist when the command
 	// is executed.
 	controllerName string
-
-	// onRunError is executed if non-nil if there is an error at the end
-	// of the Run method.
-	onRunError func()
 }
 
 // Info implements Command.Info.
@@ -172,11 +160,7 @@ func (c *loginCommand) Run(ctx *cmd.Context) error {
 		c.pollster = interact.New(ctx.Stdin, ctx.Stderr, errout)
 	}
 
-	err := c.run(ctx)
-	if err != nil && c.onRunError != nil {
-		c.onRunError()
-	}
-	return err
+	return c.run(ctx)
 }
 
 func (c *loginCommand) run(ctx *cmd.Context) error {
@@ -361,88 +345,82 @@ func (c *loginCommand) publicControllerLogin(
 	// Unfortunately this means we'll connect twice to the controller
 	// but it's probably best to go through the conventional path the
 	// second time.
-	bclient, err := c.CommandBase.BakeryClient(c.ClientStore(), controllerName)
-	if err != nil {
-		return fail(errors.Trace(err))
-	}
 	dialOpts := api.DefaultDialOpts()
-	dialOpts.BakeryClient = bclient
 	dialOpts.VerifyCA = c.promptUserToTrustCA(ctx, ctrlDetails)
 
-	// we set up a login provider that will first try to log in using
-	// oauth device flow, failing that it will try to log in using
-	// user-pass or macaroons.
+	// Set up a login provider that will first try to log in using
+	// oauth device flow or client credentials, failing that it will
+	// try to log in using a local user name and password.
 	var sessionToken string
 	if currentAccountDetails != nil {
 		sessionToken = currentAccountDetails.SessionToken
 	}
 
-	var userTag names.Tag
-	if c.username != "" {
-		if !names.IsValidUserName(c.username) {
-			return fail(errors.Errorf("%q is not a valid user name", c.username))
+	var oidcLogin bool
+
+	// password is acquired lazily by the user-pass login provider below
+	// when a local-user login is attempted without a stored password.
+	var password string
+	getPassword := func() (string, error) {
+		if c.noPrompt {
+			if c.noPromptPassword != "" {
+				return c.noPromptPassword, nil
+			}
+			fmt.Fprintln(ctx.Stderr, "reading password from stdin...")
+			p, err := readLine(ctx.Stdin)
+			if err != nil {
+				return "", err
+			}
+			c.noPromptPassword = p
+			return p, nil
 		}
-		userTag = names.NewUserTag(c.username)
+		p, err := c.pollster.Enter("password")
+		if err != nil {
+			return "", err
+		}
+		return p, nil
 	}
 
-	var oidcLogin bool
-	dialOpts.LoginProvider = loginprovider.NewTryInOrderLoginProvider(
-		internallogger.GetLogger("juju.cmd.loginprovider"),
-		api.NewClientCredentialsLoginProviderFromEnvironment(
-			func() { oidcLogin = true },
-		),
-		c.SessionTokenLoginFactory().NewLoginProvider(
-			sessionToken,
-			ctx.Stderr,
-			func(t string) {
-				oidcLogin = true
-				sessionToken = t
-			},
-		),
-		api.NewLegacyLoginProvider(userTag, "", "", nil, api.CookieURLFromHost(host)),
-	)
-
-	// Keep track of existing interactors as the dial callback will create
-	// new ones each time it gets invoked.
-	var existing []httpbakery.Interactor
-	existing = append(existing, bclient.InteractionMethods...)
-
-	var password string
 	dial := func(d *jujuclient.AccountDetails) (api.Connection, error) {
-		// Attach an interactor which will be invoked if we attempt to
-		// login without a password and the remote controller does not
-		// support an external identity provider.
 		var tag names.Tag
 		if d.User != "" {
 			tag = names.NewUserTag(d.User)
 		}
-		dialOpts.BakeryClient.InteractionMethods = []httpbakery.Interactor{
-			authentication.NewInteractor(d.User, func(string) (string, error) {
-				if c.noPrompt {
-					if c.noPromptPassword != "" {
-						return c.noPromptPassword, nil
-					}
-					fmt.Fprintln(ctx.Stderr, "reading password from stdin...")
-					password, err = readLine(ctx.Stdin)
-					if err != nil {
-						return "", err
-					}
-					c.noPromptPassword = password
-					return password, nil
-				}
 
-				// The visitor from the authentication package
-				// passes the username to the password getter
-				// func. As other password getters may rely on
-				// this we just provide a wrapper that calls
-				// pollster with the correct label.
-				password, err = c.pollster.Enter("password")
-				return password, err
-			})}
-		// Add in any default interactors from the base client.
-		for _, i := range existing {
-			dialOpts.BakeryClient.AddInteractor(i)
+		// If we have a password for this account, use it directly via the
+		// user-pass provider. Otherwise, defer acquisition to a lazy
+		// user-pass provider so that the OIDC providers above can succeed
+		// without triggering a password prompt.
+		accountPassword := d.Password
+		var userPassProvider api.LoginProvider
+		if accountPassword != "" {
+			userPassProvider = api.NewUserPassLoginProvider(tag, accountPassword, "")
+		} else {
+			userPassProvider = api.NewLazyUserPassLoginProvider(tag, func() (string, error) {
+				pw, err := getPassword()
+				if err != nil {
+					return "", err
+				}
+				password = pw
+				return pw, nil
+			}, "")
 		}
+
+		dialOpts.LoginProvider = loginprovider.NewTryInOrderLoginProvider(
+			internallogger.GetLogger("juju.cmd.loginprovider"),
+			api.NewClientCredentialsLoginProviderFromEnvironment(
+				func() { oidcLogin = true },
+			),
+			c.SessionTokenLoginFactory().NewLoginProvider(
+				sessionToken,
+				ctx.Stderr,
+				func(t string) {
+					oidcLogin = true
+					sessionToken = t
+				},
+			),
+			userPassProvider,
+		)
 
 		sniHost, _, err := net.SplitHostPort(host)
 		if err != nil {
@@ -451,7 +429,7 @@ func (c *loginCommand) publicControllerLogin(
 
 		return apiOpen(&c.CommandBase, ctx, &api.Info{
 			Tag:         tag,
-			Password:    d.Password,
+			Password:    accountPassword,
 			Addrs:       []string{host},
 			SNIHostName: sniHost,
 		}, dialOpts)
@@ -491,25 +469,14 @@ Run "juju logout" first before attempting to log in as a different user.`,
 			accountDetails.User)
 	}
 
-	safeDial := func(accountDetails *jujuclient.AccountDetails) (result api.Connection, err error) {
-		defer func() {
-			if err != nil {
-				// If we get to here, then we have a cached macaroon for the registered
-				// user. If we encounter an error after here, we need to clear it.
-				c.onRunError = func() {
-					if err := c.ClearControllerMacaroons(c.ClientStore(), c.controllerName); err != nil {
-						logger.Errorf(context.TODO(), "failed to clear macaroon: %v", err)
-					}
-				}
-			}
-		}()
+	dialAccount := func(accountDetails *jujuclient.AccountDetails) (api.Connection, error) {
 		return dial(accountDetails)
 	}
 
 	if accountDetails != nil && accountDetails.Password != "" {
 		// We've been provided some account details that
 		// contain a password, so try that first.
-		conn, err := safeDial(accountDetails)
+		conn, err := dialAccount(accountDetails)
 		if err == nil {
 			return conn, accountDetails, nil
 		}
@@ -521,7 +488,7 @@ Run "juju logout" first before attempting to log in as a different user.`,
 	if c.username == "" {
 		// No username specified, so try external-user login.
 		accountDetails = &jujuclient.AccountDetails{}
-		conn, err := safeDial(accountDetails)
+		conn, err := dialAccount(accountDetails)
 		if err == nil {
 			user, ok := conn.AuthTag().(names.UserTag)
 			if !ok {
@@ -541,22 +508,18 @@ Run "juju logout" first before attempting to log in as a different user.`,
 
 		// CodeNoCreds was returned, which means that external users
 		// are not supported. Ask the user to type in their username
-		// and try a macaroon-based authentication; if that also fails
-		// the server will fall back to juju_userpass authentication
-		// and the web page visitor registered with httpbakery will
-		// prompt for the user's password.
+		// and then authenticate with their password.
 		if username, err = c.pollster.Enter("username"); err != nil {
 			return nil, nil, errors.Trace(err)
 		}
 	}
 
-	// Log in without specifying a password in the account details. This
-	// will trigger macaroon-based authentication, which will prompt the
-	// user for their password.
+	// Log in with the user's password. The dial function above will
+	// prompt for the password if it is not already known.
 	accountDetails = &jujuclient.AccountDetails{
 		User: username,
 	}
-	conn, err := safeDial(accountDetails)
+	conn, err := dialAccount(accountDetails)
 	if err != nil {
 		if strings.Contains(err.Error(), badCred) {
 			err = errors.New(badCred)
@@ -632,10 +595,7 @@ func (c *loginCommand) getKnownControllerDomain(name, controllerName string) (st
 	if u := os.Getenv("JUJU_DIRECTORY"); u != "" {
 		baseURL = u
 	}
-	client, err := c.CommandBase.BakeryClient(c.ClientStore(), controllerName)
-	if err != nil {
-		return "", errors.Trace(err)
-	}
+	client := &http.Client{}
 	req, err := http.NewRequest("GET", baseURL+"/v1/controller/"+name, nil)
 	if err != nil {
 		return "", errors.Trace(err)

@@ -14,7 +14,7 @@ import (
 //go:generate go run github.com/canonical/gomock/mockgen -package mocks -destination mocks/modelupgrader_mock.go github.com/juju/juju/cmd/juju/commands ModelUpgraderAPI
 //go:generate go run github.com/canonical/gomock/mockgen -package mocks -destination mocks/synctool_mock.go github.com/juju/juju/cmd/juju/commands SyncToolAPI
 //go:generate go run github.com/canonical/gomock/mockgen -package mocks -destination mocks/modelconfig_mock.go github.com/juju/juju/cmd/juju/commands ModelConfigAPI
-//go:generate go run github.com/canonical/gomock/mockgen -package mocks -destination mocks/jujuclient_mock.go github.com/juju/juju/api/jujuclient ClientStore,CookieJar
+//go:generate go run github.com/canonical/gomock/mockgen -package mocks -destination mocks/jujuclient_mock.go github.com/juju/juju/api/jujuclient ClientStore
 
 func TestMain(m *testing.M) {
 	testhelpers.ExecHelperProcess()

@@ -6,19 +6,14 @@ package httpserverargs
 import (
 	"context"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/dbrootkeystore"
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 
-	"github.com/juju/juju/apiserver/apiserverhttp"
 	"github.com/juju/juju/apiserver/authentication"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
 	"github.com/juju/juju/apiserver/stateauthenticator"
 	"github.com/juju/juju/controller"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/permission"
-	"github.com/juju/juju/core/unit"
 	coreuser "github.com/juju/juju/core/user"
 	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/services"
@@ -74,51 +69,25 @@ type ModelService interface {
 	GetControllerModelUUID(context.Context) (coremodel.UUID, error)
 }
 
-type MacaroonService interface {
-	dbrootkeystore.ContextBacking
-	BakeryConfigService
-}
-
-// PasswordService defines the methods required to set a password hash for a
-// unit.
-type PasswordService interface {
-	// MatchesUnitPasswordHash checks if the password is valid or not.
-	MatchesUnitPasswordHash(context.Context, unit.Name, string) (bool, error)
-}
-
-type BakeryConfigService interface {
-	GetLocalUsersKey(context.Context) (*bakery.KeyPair, error)
-	GetLocalUsersThirdPartyKey(context.Context) (*bakery.KeyPair, error)
-	GetExternalUsersThirdPartyKey(context.Context) (*bakery.KeyPair, error)
-}
-
 // NewStateAuthenticatorFunc is a function type satisfied by
 // NewStateAuthenticator.
 type NewStateAuthenticatorFunc func(
 	ctx context.Context,
-	controllerConfigService ControllerConfigService,
 	agentPasswordServiceGetter AgentPasswordServiceGetter,
 	accessService AccessService,
 	modelService ModelService,
-	macaroonService MacaroonService,
-	mux *apiserverhttp.Mux,
 	clock clock.Clock,
-) (macaroon.LocalMacaroonAuthenticator, error)
+) (*stateauthenticator.Authenticator, error)
 
-// NewStateAuthenticator returns a new LocalMacaroonAuthenticator that
-// authenticates users and agents using the given state pool. The
-// authenticator will register handlers into the mux for dealing with
-// local macaroon logins.
+// NewStateAuthenticator returns a new Authenticator that authenticates
+// local users (password) and agents (password) using the given state pool.
 func NewStateAuthenticator(
 	ctx context.Context,
-	controllerConfigService ControllerConfigService,
 	agentPasswordServiceGetter AgentPasswordServiceGetter,
 	accessService AccessService,
 	modelService ModelService,
-	macaroonService MacaroonService,
-	mux *apiserverhttp.Mux,
 	clock clock.Clock,
-) (macaroon.LocalMacaroonAuthenticator, error) {
+) (*stateauthenticator.Authenticator, error) {
 	controllerModelUUID, err := modelService.GetControllerModelUUID(ctx)
 	if err != nil {
 		return nil, errors.Trace(err)
@@ -130,22 +99,12 @@ func NewStateAuthenticator(
 	}
 
 	agentAuthGetter := authentication.NewAgentAuthenticatorGetter(passwordService, nil)
-	stateAuthenticator, err := stateauthenticator.NewAuthenticator(
+	return stateauthenticator.NewAuthenticator(
 		ctx,
-		controllerModelUUID, controllerConfigService,
+		controllerModelUUID,
 		agentPasswordServiceGetter,
 		accessService,
-		macaroonService,
 		agentAuthGetter,
 		clock,
 	)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	errH := stateAuthenticator.AddHandlers(mux)
-	if errH != nil {
-		return nil, errors.Trace(errH)
-	}
-	go stateAuthenticator.Maintain(ctx)
-	return stateAuthenticator, nil
 }

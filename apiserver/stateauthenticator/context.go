@@ -5,35 +5,18 @@ package stateauthenticator
 
 import (
 	"context"
-	"net/http"
-	"net/url"
 	"slices"
-	"sync"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/checkers"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/dbrootkeystore"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/identchecker"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
-	apimacaroon "github.com/juju/juju/api/macaroon"
 	"github.com/juju/juju/apiserver/authentication"
-	"github.com/juju/juju/apiserver/bakeryutil"
 	apiservererrors "github.com/juju/juju/apiserver/errors"
 	coremodel "github.com/juju/juju/core/model"
 	corepermission "github.com/juju/juju/core/permission"
 	coreuser "github.com/juju/juju/core/user"
 	"github.com/juju/juju/internal/auth"
-)
-
-var errMacaroonAuthNotConfigured = errors.New("macaroon authentication is not configured")
-
-const (
-	localUserIdentityLocationPath = "/auth"
 )
 
 // AccessService defines a interface for interacting the users and permissions
@@ -70,159 +53,23 @@ type AgentAuthenticatorGetter interface {
 // authContext holds authentication context shared
 // between all API endpoints.
 type authContext struct {
-	controllerConfigService ControllerConfigService
-	accessService           AccessService
-	macaroonService         MacaroonService
+	accessService AccessService
 
 	clock           clock.Clock
 	agentAuthGetter AgentAuthenticatorGetter
-
-	// localUserBakery is the bakery.Bakery used by the controller
-	// for authenticating local users. In time, we may want to use this for
-	// both local and external users. Note that this service does not
-	// discharge the third-party caveats.
-	localUserBakery *bakeryutil.StorageBakery
-
-	// localUserThirdPartyBakery is the bakery.Bakery used by the
-	// controller for discharging third-party caveats for local users.
-	localUserThirdPartyBakery *bakery.Bakery
-	// localUserThirdPartyBakeryKey is the bakery.Bakery's key.
-	localUserThirdPartyBakeryKey *bakery.KeyPair
-
-	// localUserInteractions maintains a set of in-progress local user
-	// authentication interactions.
-	localUserInteractions *authentication.Interactions
-
-	// macaroonAuthOnce guards the fields below it.
-	macaroonAuthOnce   sync.Once
-	_macaroonAuth      *authentication.ExternalMacaroonAuthenticator
-	_macaroonAuthError error
-}
-
-// OpenLoginAuthorizer authorises any login operation presented to it.
-type OpenLoginAuthorizer struct{}
-
-// AuthorizeOps implements OpsAuthorizer.AuthorizeOps.
-func (OpenLoginAuthorizer) AuthorizeOps(ctx context.Context, authorizedOp bakery.Op, queryOps []bakery.Op) ([]bool, []checkers.Caveat, error) {
-	logger.Debugf(ctx, "authorize query ops check for %v: %v", authorizedOp, queryOps)
-	allowed := make([]bool, len(queryOps))
-	for i := range allowed {
-		allowed[i] = queryOps[i] == identchecker.LoginOp
-	}
-	return allowed, nil, nil
 }
 
 // newAuthContext creates a new authentication context for st.
 func newAuthContext(
-	ctx context.Context,
-	controllerModelUUID coremodel.UUID,
-	controllerConfigService ControllerConfigService,
 	accessService AccessService,
-	macaroonService MacaroonService,
 	agentAuthGetter AgentAuthenticatorGetter,
 	ctxClock clock.Clock,
-) (*authContext, error) {
-	ctxt := &authContext{
-		clock:                   ctxClock,
-		controllerConfigService: controllerConfigService,
-		accessService:           accessService,
-		macaroonService:         macaroonService,
-		localUserInteractions:   authentication.NewInteractions(),
-		agentAuthGetter:         agentAuthGetter,
+) *authContext {
+	return &authContext{
+		clock:           ctxClock,
+		accessService:   accessService,
+		agentAuthGetter: agentAuthGetter,
 	}
-
-	// Create a bakery for discharging third-party caveats for
-	// local user authentication. This service does not persist keys;
-	// its macaroons should be very short-lived.
-	checker := checkers.New(apimacaroon.MacaroonNamespace)
-	checker.Register("is-authenticated-user", apimacaroon.MacaroonURI,
-		// Having a macaroon with an is-authenticated-user
-		// caveat is proof that the user is "logged in".
-		// "is-authenticated-user",
-		func(ctx context.Context, cond, arg string) error { return nil },
-	)
-
-	location := "juju model " + controllerModelUUID.String()
-	var err error
-	ctxt.localUserThirdPartyBakeryKey, err = macaroonService.GetLocalUsersThirdPartyKey(ctx)
-	if err != nil {
-		return nil, errors.Annotate(err, "generating key for local user third party bakery key")
-	}
-
-	locator := bakeryutil.BakeryThirdPartyLocator{
-		PublicKey: ctxt.localUserThirdPartyBakeryKey.Public,
-	}
-
-	ctxt.localUserThirdPartyBakery = bakery.New(bakery.BakeryParams{
-		Checker:       checker,
-		Key:           ctxt.localUserThirdPartyBakeryKey,
-		OpsAuthorizer: OpenLoginAuthorizer{},
-		Location:      location,
-		Locator:       locator,
-	})
-
-	// Create a bakery service for local user authentication. This service
-	// persists keys into DQLite in a TTL collection.
-	store := apimacaroon.NewRootKeyStore(macaroonService, apimacaroon.DefaultPolicy, ctxClock)
-
-	localUserBakeryKey, err := macaroonService.GetLocalUsersKey(ctx)
-	if err != nil {
-		return nil, errors.Annotate(err, "generating key for local user bakery key")
-	}
-	localUserBakery := bakery.New(bakery.BakeryParams{
-		RootKeyStore:  store,
-		Key:           localUserBakeryKey,
-		OpsAuthorizer: OpenLoginAuthorizer{},
-		Location:      location,
-		Locator:       locator,
-	})
-
-	ctxt.localUserBakery = &bakeryutil.StorageBakery{
-		Bakery: localUserBakery,
-	}
-	return ctxt, nil
-}
-
-// CreateLocalLoginMacaroon creates a macaroon that may be provided to a user
-// as proof that they have logged in with a valid username and password. This
-// macaroon may then be used to obtain a discharge macaroon so that the user
-// can log in without presenting their password for a set amount of time.
-func (ctxt *authContext) CreateLocalLoginMacaroon(ctx context.Context, tag names.UserTag, version bakery.Version) (*bakery.Macaroon, error) {
-	return authentication.CreateLocalLoginMacaroon(ctx, tag, ctxt.localUserThirdPartyBakery.Oven, ctxt.clock, version)
-}
-
-// CreateMigrationMacaroon mints a directly-presentable 24h login macaroon for
-// the given user using the storage bakery, so the target's
-// LocalUserAuthenticator can verify it at worker login without a discharge.
-func (ctxt *authContext) CreateMigrationMacaroon(ctx context.Context, tag names.UserTag, version bakery.Version) (*bakery.Macaroon, error) {
-	return authentication.CreateMigrationMacaroon(ctx, tag, ctxt.localUserBakery, ctxt.clock, version)
-}
-
-// CheckLocalLoginCaveat parses and checks that the given caveat string is
-// valid for a local login request, and returns the tag of the local user
-// that the caveat asserts is logged in. checkers.ErrCaveatNotRecognized will
-// be returned if the caveat is not recognised.
-func (ctxt *authContext) CheckLocalLoginCaveat(caveat string) (names.UserTag, error) {
-	return authentication.CheckLocalLoginCaveat(caveat)
-}
-
-type macaroonAuthFunc func(mss ...macaroon.Slice) *bakery.AuthChecker
-
-func (f macaroonAuthFunc) Auth(_ context.Context, mss ...macaroon.Slice) *bakery.AuthChecker {
-	return f(mss...)
-}
-
-// CheckLocalLoginRequest checks that the given HTTP request contains at least
-// one valid local login macaroon minted using CreateLocalLoginMacaroon. It
-// returns an error with a *bakery.VerificationError cause if the macaroon
-// verification failed.
-func (ctxt *authContext) CheckLocalLoginRequest(ctx context.Context, req *http.Request) error {
-	return authentication.CheckLocalLoginRequest(ctx, macaroonAuthFunc(ctxt.localUserThirdPartyBakery.Checker.Auth), req)
-}
-
-// DischargeCaveats returns the caveats to add to a login discharge macaroon.
-func (ctxt *authContext) DischargeCaveats(tag names.UserTag) []checkers.Caveat {
-	return authentication.DischargeCaveats(tag, ctxt.clock)
 }
 
 // authenticatorForModel returns an authenticator.Authenticator for the API
@@ -277,14 +124,10 @@ func (a authenticator) authenticatorForTag(ctx context.Context, tag names.Tag) (
 		if tag != nil && tag.(names.UserTag).IsLocal() {
 			return a.localUserAuth(), nil
 		}
-		auth, err := a.ctxt.externalMacaroonAuth(ctx, nil)
-		if errors.Cause(err) == errMacaroonAuthNotConfigured {
-			err = errors.Trace(apiservererrors.ErrNoCreds)
-		}
-		if err != nil {
-			return nil, errors.Trace(err)
-		}
-		return auth, nil
+		// Non-local (external) users authenticate with an OIDC token,
+		// handled by the JWT authenticator; there is no credential here
+		// for this authenticator to check.
+		return nil, errors.Trace(apiservererrors.ErrNoCreds)
 	}
 	// If the tag is not a user tag, it must be an agent tag, attempt to locate
 	// it.
@@ -297,95 +140,9 @@ func (a authenticator) authenticatorForTag(ctx context.Context, tag names.Tag) (
 }
 
 // localUserAuth returns an authenticator that can authenticate logins for
-// local users with either passwords or macaroons.
+// local users with their passwords.
 func (a authenticator) localUserAuth() *authentication.LocalUserAuthenticator {
-	localUserIdentityLocation := url.URL{
-		Scheme: "https",
-		Host:   a.serverHost,
-		Path:   localUserIdentityLocationPath,
-	}
 	return &authentication.LocalUserAuthenticator{
-		UserService:               a.ctxt.accessService,
-		Bakery:                    a.ctxt.localUserBakery,
-		Clock:                     a.ctxt.clock,
-		LocalUserIdentityLocation: localUserIdentityLocation.String(),
+		UserService: a.ctxt.accessService,
 	}
-}
-
-// externalMacaroonAuth returns an authenticator that can authenticate macaroon-based
-// logins for external users. If it fails once, it will always fail.
-func (ctxt *authContext) externalMacaroonAuth(ctx context.Context, identClient identchecker.IdentityClient) (authentication.EntityAuthenticator, error) {
-	ctxt.macaroonAuthOnce.Do(func() {
-		ctxt._macaroonAuth, ctxt._macaroonAuthError = newExternalMacaroonAuth(ctx, externalMacaroonAuthenticatorConfig{
-			controllerConfigService: ctxt.controllerConfigService,
-			macaroonService:         ctxt.macaroonService,
-			clock:                   ctxt.clock,
-			policy:                  apimacaroon.DefaultPolicy,
-			identClient:             identClient,
-		})
-	})
-	if ctxt._macaroonAuth == nil {
-		return nil, errors.Trace(ctxt._macaroonAuthError)
-	}
-	return ctxt._macaroonAuth, nil
-}
-
-type externalMacaroonAuthenticatorConfig struct {
-	controllerConfigService ControllerConfigService
-	macaroonService         MacaroonService
-	clock                   clock.Clock
-	policy                  dbrootkeystore.Policy
-	identClient             identchecker.IdentityClient
-}
-
-// newExternalMacaroonAuth returns an authenticator that can authenticate
-// macaroon-based logins for external users. This is just a helper function
-// for authCtxt.externalMacaroonAuth.
-func newExternalMacaroonAuth(ctx context.Context, cfg externalMacaroonAuthenticatorConfig) (*authentication.ExternalMacaroonAuthenticator, error) {
-	controllerCfg, err := cfg.controllerConfigService.ControllerConfig(ctx)
-	if err != nil {
-		return nil, errors.Annotate(err, "cannot get controller config")
-	}
-	idURL := controllerCfg.IdentityURL()
-	if idURL == "" {
-		return nil, errMacaroonAuthNotConfigured
-	}
-	idPK := controllerCfg.IdentityPublicKey()
-	key, err := cfg.macaroonService.GetExternalUsersThirdPartyKey(ctx)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-
-	pkCache := bakery.NewThirdPartyStore()
-	pkLocator := httpbakery.NewThirdPartyLocator(nil, pkCache)
-	if idPK != nil {
-		pkCache.AddInfo(idURL, bakery.ThirdPartyInfo{
-			PublicKey: *idPK,
-			Version:   3,
-		})
-	}
-
-	auth := authentication.ExternalMacaroonAuthenticator{
-		Clock:            cfg.clock,
-		IdentityLocation: idURL,
-	}
-	store := apimacaroon.NewRootKeyStore(cfg.macaroonService, cfg.policy, cfg.clock)
-	if cfg.identClient == nil {
-		cfg.identClient = &auth
-	}
-	identBakery := identchecker.NewBakery(identchecker.BakeryParams{
-		Checker:        httpbakery.NewChecker(),
-		Locator:        pkLocator,
-		Key:            key,
-		IdentityClient: cfg.identClient,
-		RootKeyStore:   store,
-		Authorizer: identchecker.ACLAuthorizer{
-			GetACL: func(ctx context.Context, op bakery.Op) ([]string, bool, error) {
-				return []string{identchecker.Everyone}, false, nil
-			},
-		},
-		Location: idURL,
-	})
-	auth.Bakery = identBakery
-	return &auth, nil
 }

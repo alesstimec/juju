@@ -6,7 +6,6 @@ package deployer
 import (
 	"context"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/names/v6"
 
 	"github.com/juju/juju/api/base"
@@ -130,10 +129,6 @@ type ModelConfigGetter interface {
 }
 
 type ModelCommand interface {
-	// BakeryClient returns a macaroon bakery client that
-	// uses the same HTTP client returned by HTTPClient.
-	BakeryClient() (*httpbakery.Client, error)
-
 	// ControllerName returns the name of the controller that contains
 	// the model returned by ModelName().
 	ControllerName() (string, error)

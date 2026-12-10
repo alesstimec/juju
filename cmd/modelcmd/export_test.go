@@ -6,19 +6,9 @@ package modelcmd
 import (
 	"context"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
-
 	"github.com/juju/juju/api/jujuclient"
 	"github.com/juju/juju/cmd/cmd"
 )
-
-var (
-	NewAPIContext = newAPIContext
-)
-
-func Interactor(ctx *apiContext) httpbakery.Interactor {
-	return ctx.interactor
-}
 
 func SetRunStarted(b interface {
 	setRunStarted()

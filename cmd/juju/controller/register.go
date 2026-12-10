@@ -19,8 +19,6 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
@@ -72,10 +70,6 @@ type registerCommand struct {
 
 	arg     string
 	replace bool
-
-	// onRunError is executed if non-nil and there is an error at the end
-	// of the Run method.
-	onRunError func()
 }
 
 var usageRegisterSummary = `
@@ -157,11 +151,7 @@ func (c *registerCommand) SetClientStore(store jujuclient.ClientStore) {
 
 // Run implements Command.Run.
 func (c *registerCommand) Run(ctx *cmd.Context) error {
-	err := c.run(ctx)
-	if err != nil && c.onRunError != nil {
-		c.onRunError()
-	}
-	return err
+	return c.run(ctx)
 }
 
 func (c *registerCommand) run(ctx *cmd.Context) error {
@@ -264,20 +254,15 @@ func (c *registerCommand) publicControllerDetails(ctx *cmd.Context, host, contro
 	// Unfortunately this means we'll connect twice to the controller
 	// but it's probably best to go through the conventional path the
 	// second time.
-	bclient, err := c.BakeryClient(c.store, controllerName)
-	if err != nil {
-		return errRet(errors.Trace(err))
-	}
-
 	dialOpts := api.DefaultDialOpts()
-	dialOpts.BakeryClient = bclient
 
 	var supportsOIDCLogin bool
 	var sessionToken string
 
-	// we set up a login provider that will first try to log in using
-	// oauth device flow, failing that it will try to log in using
-	// user-pass or macaroons.
+	// Set up a login provider that will try to log in using oauth
+	// device flow or client credentials. Public controller registration
+	// is for external (OIDC) users; local users are handled by the
+	// non-public registration path.
 	dialOpts.LoginProvider = loginprovider.NewTryInOrderLoginProvider(
 		internallogger.GetLogger("juju.cmd.loginprovider"),
 		api.NewClientCredentialsLoginProviderFromEnvironment(
@@ -291,7 +276,6 @@ func (c *registerCommand) publicControllerDetails(ctx *cmd.Context, host, contro
 				sessionToken = t
 			},
 		),
-		api.NewLegacyLoginProvider(names.UserTag{}, "", "", nil, api.CookieURLFromHost(host)),
 	)
 
 	conn, err := c.apiOpen(ctx, &api.Info{
@@ -304,13 +288,6 @@ func (c *registerCommand) publicControllerDetails(ctx *cmd.Context, host, contro
 	user, ok := conn.AuthTag().(names.UserTag)
 	if !ok {
 		return errRet(errors.Errorf("logged in as %v, not a user", conn.AuthTag()))
-	}
-	// If we get to here, then we have a cached macaroon for the registered
-	// user. If we encounter an error after here, we need to clear it.
-	c.onRunError = func() {
-		if err := c.ClearControllerMacaroons(c.store, controllerName); err != nil {
-			logger.Errorf(context.TODO(), "failed to clear macaroon: %v", err)
-		}
 	}
 	return jujuclient.ControllerDetails{
 		APIEndpoints:   []string{apiAddr},
@@ -362,10 +339,9 @@ func (c *registerCommand) nonPublicControllerDetails(ctx *cmd.Context, registrat
 		controllerDetails.Proxy = &proxy
 	}
 
-	// Make the registration call. If this is successful, the client's
-	// cookie jar will be populated with a macaroon that may be used
-	// to log in below without the user having to type in the password
-	// again.
+	// Make the registration call. This sets the user's password
+	// atomically with clearing the secret key. The client then logs
+	// in below using that password.
 	req := params.SecretKeyLoginRequest{
 		Nonce: registrationParams.nonce[:],
 		User:  registrationParams.userTag.String(),
@@ -406,15 +382,9 @@ func (c *registerCommand) nonPublicControllerDetails(ctx *cmd.Context, registrat
 
 	user := registrationParams.userTag.Id()
 	ctx.Infof("Initial password successfully set for %s.", friendlyUserName(user))
-	// If we get to here, then we have a cached macaroon for the registered
-	// user. If we encounter an error after here, we need to clear it.
-	c.onRunError = func() {
-		if err := c.ClearControllerMacaroons(c.store, controllerName); err != nil {
-			logger.Errorf(context.TODO(), "failed to clear macaroon: %v", err)
-		}
-	}
 	return controllerDetails, jujuclient.AccountDetails{
 		User:            user,
+		Password:        registrationParams.newPassword,
 		LastKnownAccess: string(permission.LoginAccess),
 	}, nil
 }
@@ -583,10 +553,6 @@ func (c *registerCommand) secretKeyLogin(
 	controllerDetails jujuclient.ControllerDetails, request params.SecretKeyLoginRequest,
 	controllerName string,
 ) (_ *params.SecretKeyLoginResponse, err error) {
-	cookieJar, err := c.CookieJar(c.store, controllerName)
-	if err != nil {
-		return nil, errors.Annotatef(err, "internal error: cannot get API context")
-	}
 
 	buf, err := json.Marshal(&request)
 	if err != nil {
@@ -624,8 +590,8 @@ func (c *registerCommand) secretKeyLogin(
 	}()
 
 	// Using the address we connected to above, perform the request.
-	// A success response will include a macaroon cookie that we can
-	// use to log in with.
+	// A success response contains the controller's CA certificate and
+	// UUID; the client then logs in with the password it just set.
 	url := conn.Addr()
 	url.Scheme = "https"
 	url.Path = path.Join(url.Path, "register")
@@ -634,10 +600,8 @@ func (c *registerCommand) secretKeyLogin(
 		return nil, errors.Annotatef(err, "internal error: creating new http request")
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set(httpbakery.BakeryProtocolHeader, fmt.Sprint(bakery.LatestVersion))
 	httpClient := jujuhttp.NewClient(
 		jujuhttp.WithSkipHostnameVerification(true),
-		jujuhttp.WithCookieJar(cookieJar),
 		jujuhttp.WithLogger(logger.Child("http", corelogger.HTTP)),
 	)
 	httpResp, err := httpClient.Do(httpReq)

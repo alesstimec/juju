@@ -5,7 +5,6 @@ package jujuclient_test
 
 import (
 	"fmt"
-	"os"
 	stdtesting "testing"
 
 	"github.com/juju/errors"
@@ -171,30 +170,6 @@ func (s *ControllersSuite) TestCurrentControllerNoneExists(c *tc.C) {
 	_, err := s.store.CurrentController()
 	c.Assert(err, tc.ErrorIs, errors.NotFound)
 	c.Assert(err, tc.ErrorMatches, "current controller not found")
-}
-
-func (s *ControllersSuite) TestRemoveControllerRemovesCookieJar(c *tc.C) {
-	name := firstTestControllerName(c)
-
-	jar, err := s.store.CookieJar(name)
-	c.Assert(err, tc.ErrorIsNil)
-	err = jar.Save()
-	c.Assert(err, tc.ErrorIsNil)
-
-	// Sanity-check that the cookie jar file exists.
-	_, err = os.Stat(jujuclient.JujuCookiePath(name))
-	c.Assert(err, tc.ErrorIsNil)
-
-	err = s.store.RemoveController(name)
-	c.Assert(err, tc.ErrorIsNil)
-
-	found, err := s.store.ControllerByName(name)
-	c.Assert(err, tc.ErrorMatches, fmt.Sprintf("controller %v not found", name))
-	c.Assert(found, tc.IsNil)
-
-	// Check that the cookie jar has been removed.
-	_, err = os.Stat(jujuclient.JujuCookiePath(name))
-	c.Assert(err, tc.Satisfies, os.IsNotExist)
 }
 
 func (s *ControllersSuite) TestCurrentController(c *tc.C) {

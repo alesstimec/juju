@@ -151,10 +151,10 @@ func (doer httpRequestDoer) Do(req *http.Request) (*http.Response, error) {
 	})
 }
 
-// AuthHTTPRequest adds Juju auth info (username, password, nonce, macaroons)
+// AuthHTTPRequest adds Juju auth info (username, password, nonce)
 // to the given HTTP request, suitable for sending to a Juju API server.
 func AuthHTTPRequest(req *http.Request, info *Info) error {
-	lp := NewLegacyLoginProvider(info.Tag, info.Password, info.Nonce, info.Macaroons, nil)
+	lp := NewUserPassLoginProvider(info.Tag, info.Password, info.Nonce)
 	return authHTTPRequest(req, lp)
 }
 

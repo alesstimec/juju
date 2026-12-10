@@ -531,9 +531,6 @@ func (c *refreshCommand) Run(ctx *cmd.Context) error {
 	charmID, runErr := factory.Run(ctx, cfg)
 	if runErr != nil && !errors.Is(runErr, refresher.ErrAlreadyUpToDate) {
 		// Process errors.Is(runErr, refresher.ErrAlreadyUpToDate) after reviewing resources.
-		if termErr, ok := errors.Cause(runErr).(*common.TermsRequiredError); ok {
-			return errors.Trace(termErr.UserErr())
-		}
 		return block.ProcessBlockedError(runErr, block.BlockChange)
 	}
 	curl := charmID.URL

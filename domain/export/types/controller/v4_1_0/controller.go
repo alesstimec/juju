@@ -381,6 +381,7 @@ type ModelMigrationExportTargetAuth struct {
 	TargetMacaroons        *string `db:"target_macaroons" json:"target_macaroons" yaml:"target_macaroons"`
 	TargetToken            *string `db:"target_token" json:"target_token" yaml:"target_token"`
 	TargetSkipUserChecks   bool    `db:"target_skip_user_checks" json:"target_skip_user_checks" yaml:"target_skip_user_checks"`
+	TargetPassword         *string `db:"target_password" json:"target_password" yaml:"target_password"`
 }
 
 type ModelMigrationImport struct {

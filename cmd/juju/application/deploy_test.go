@@ -794,7 +794,6 @@ func (s *DeploySuite) TestDeployFlags(c *tc.C) {
 	})
 	declaredFlags := append(charmAndBundleFlags, deployer.CharmOnlyFlags()...)
 	declaredFlags = append(declaredFlags, deployer.BundleOnlyFlags...)
-	declaredFlags = append(declaredFlags, "B", "no-browser-login")
 	sort.Strings(declaredFlags)
 	c.Assert(declaredFlags, tc.DeepEquals, allFlags)
 }

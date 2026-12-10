@@ -9,8 +9,6 @@ package jujuclient
 import (
 	"crypto/sha256"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -19,11 +17,9 @@ import (
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/mutex/v2"
-	cookiejar "github.com/juju/persistent-cookiejar"
 
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/core/model"
-	"github.com/juju/juju/juju/osenv"
 )
 
 var (
@@ -367,14 +363,6 @@ func (s *store) RemoveController(name string) error {
 			if err := WriteBootstrapConfigFile(bootstrapConfigurations); err != nil {
 				return errors.Trace(err)
 			}
-		}
-	}
-
-	// Remove the controller cookie jars.
-	for _, name := range names {
-		err := os.Remove(JujuCookiePath(name))
-		if err != nil && !os.IsNotExist(err) {
-			return errors.Trace(err)
 		}
 	}
 
@@ -912,41 +900,4 @@ func (s *store) BootstrapConfigForController(controllerName string) (*BootstrapC
 		return nil, errors.NotFoundf("bootstrap config for controller %s", controllerName)
 	}
 	return &cfg, nil
-}
-
-// CookieJar returns the cookie jar associated with the given controller.
-func (s *store) CookieJar(controllerName string) (CookieJar, error) {
-	if err := ValidateControllerName(controllerName); err != nil {
-		return nil, errors.Trace(err)
-	}
-	path := JujuCookiePath(controllerName)
-	jar, err := cookiejar.New(&cookiejar.Options{
-		Filename: path,
-	})
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return &cookieJar{
-		path: path,
-		Jar:  jar,
-	}, nil
-}
-
-type cookieJar struct {
-	path string
-	*cookiejar.Jar
-}
-
-func (jar *cookieJar) Save() error {
-	// Ensure that the directory exists before saving.
-	if err := os.MkdirAll(filepath.Dir(jar.path), 0700); err != nil {
-		return errors.Annotatef(err, "cannot make cookies directory")
-	}
-	return jar.Jar.Save()
-}
-
-// JujuCookiePath is the location where cookies associated
-// with the given controller are expected to be found.
-func JujuCookiePath(controllerName string) string {
-	return osenv.JujuXDGDataHomePath("cookies", controllerName+".json")
 }

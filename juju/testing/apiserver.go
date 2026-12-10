@@ -33,7 +33,6 @@ import (
 	"github.com/juju/juju/apiserver/apiserverhttp"
 	"github.com/juju/juju/apiserver/authentication"
 	jwtauth "github.com/juju/juju/apiserver/authentication/jwt"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
 	"github.com/juju/juju/apiserver/observer"
 	"github.com/juju/juju/apiserver/observer/fakeobserver"
 	"github.com/juju/juju/apiserver/stateauthenticator"
@@ -296,22 +295,18 @@ func (s *ApiServerSuite) setupAPIServer(c *tc.C, controllerCfg controller.Config
 	authenticator, err := stateauthenticator.NewAuthenticator(
 		c.Context(),
 		cfg.ControllerModelUUID,
-		factory.ControllerConfig(),
 		agentPasswordServiceGetter{
 			DomainServicesGetter: s.ModelDomainServicesGetter(c),
 		},
 		factory.Access(),
-		factory.Macaroon(),
 		agentAuthGetter,
 		cfg.Clock,
 	)
 	c.Assert(err, tc.ErrorIsNil)
-	cfg.LocalMacaroonAuthenticator = authenticator
+	cfg.StateAuthenticator = authenticator
 	if s.WithJWTTokenParser != nil {
 		cfg.JWTAuthenticator = jwtauth.NewAuthenticator(s.WithJWTTokenParser)
 	}
-	err = authenticator.AddHandlers(s.mux)
-	c.Assert(err, tc.ErrorIsNil)
 
 	cfg.EphemeralProviderFactory = &noopEphemeralProviderFactory{}
 
@@ -541,29 +536,29 @@ func DefaultServerConfig(c *tc.C, testclock clock.Clock) apiserver.ServerConfig 
 		BackupCreator: backupCreatorFunc(func(context.Context, string) (*corebackups.Metadata, string, func(), error) {
 			return nil, "", nil, errors.NotSupportedf("backup creation in this test fixture")
 		}),
-		Clock:                      testclock,
-		Tag:                        names.NewMachineTag("0"),
-		LogDir:                     c.MkDir(),
-		DataDir:                    c.MkDir(),
-		LeaseManager:               apitesting.StubLeaseManager{},
-		FlightRecorder:             flightrecorder.NoopRecorder{},
-		NewObserver:                func() observer.Observer { return &fakeobserver.Instance{} },
-		MetricsCollector:           apiserver.NewMetricsCollector(),
-		UpgradeComplete:            func() bool { return true },
-		LogSink:                    noopLogSink{},
-		CharmhubHTTPClient:         &http.Client{},
-		MacaroonHTTPClient:         &http.Client{},
-		DBGetter:                   stubDBGetter{},
-		DomainServicesGetter:       nil,
-		TracerGetter:               &stubTracerGetter{},
-		ObjectStoreGetter:          &stubObjectStoreGetter{},
-		Mux:                        &apiserverhttp.Mux{},
-		LocalMacaroonAuthenticator: &mockAuthenticator{},
-		GetAuditConfig:             func() auditlog.Config { return auditlog.Config{} },
-		ControllerUUID:             coretesting.ControllerTag.Id(),
-		ControllerModelUUID:        coremodel.UUID(coretesting.ModelTag.Id()),
-		WatcherRegistryGetter:      &stubWatcherRegistryGetter{},
-		SSHProxyConfig:             apiserver.SSHProxyConfig{TunnelTracker: &noopTunnelTracker{}, ServerFactory: &noopServerFactory{}},
+		Clock:                 testclock,
+		Tag:                   names.NewMachineTag("0"),
+		LogDir:                c.MkDir(),
+		DataDir:               c.MkDir(),
+		LeaseManager:          apitesting.StubLeaseManager{},
+		FlightRecorder:        flightrecorder.NoopRecorder{},
+		NewObserver:           func() observer.Observer { return &fakeobserver.Instance{} },
+		MetricsCollector:      apiserver.NewMetricsCollector(),
+		UpgradeComplete:       func() bool { return true },
+		LogSink:               noopLogSink{},
+		CharmhubHTTPClient:    &http.Client{},
+		MacaroonHTTPClient:    &http.Client{},
+		DBGetter:              stubDBGetter{},
+		DomainServicesGetter:  nil,
+		TracerGetter:          &stubTracerGetter{},
+		ObjectStoreGetter:     &stubObjectStoreGetter{},
+		Mux:                   &apiserverhttp.Mux{},
+		StateAuthenticator:    nil,
+		GetAuditConfig:        func() auditlog.Config { return auditlog.Config{} },
+		ControllerUUID:        coretesting.ControllerTag.Id(),
+		ControllerModelUUID:   coremodel.UUID(coretesting.ModelTag.Id()),
+		WatcherRegistryGetter: &stubWatcherRegistryGetter{},
+		SSHProxyConfig:        apiserver.SSHProxyConfig{TunnelTracker: &noopTunnelTracker{}, ServerFactory: &noopServerFactory{}},
 	}
 }
 
@@ -670,10 +665,6 @@ func (s noopLogSink) Close() error {
 func (noopLogSink) Log([]corelogger.LogRecord) error { return nil }
 
 func (noopLogSink) WatchRefresh() <-chan struct{} { return corelogger.NoRefresh() }
-
-type mockAuthenticator struct {
-	macaroon.LocalMacaroonAuthenticator
-}
 
 type stubWatcherRegistryGetter struct{}
 

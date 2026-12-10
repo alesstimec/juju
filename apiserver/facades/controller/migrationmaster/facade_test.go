@@ -16,7 +16,6 @@ import (
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5/workertest"
-	"gopkg.in/macaroon.v2"
 
 	apiservererrors "github.com/juju/juju/apiserver/errors"
 	facademocks "github.com/juju/juju/apiserver/facade/mocks"
@@ -119,9 +118,6 @@ func (s *Suite) TestMigrationStatus(c *tc.C) {
 	password := "secret"
 	token := "token"
 
-	mac, err := macaroon.New([]byte(password), []byte("id"), "location", macaroon.LatestVersion)
-	c.Assert(err, tc.ErrorIsNil)
-
 	modelInfo := model.ModelInfo{
 		UUID: model.UUID(s.modelUUID),
 	}
@@ -134,7 +130,6 @@ func (s *Suite) TestMigrationStatus(c *tc.C) {
 		CACert:         "trust me",
 		User:           "admin",
 		Password:       password,
-		Macaroons:      []macaroon.Slice{{mac}},
 		Token:          token,
 		SkipUserChecks: true,
 	}
@@ -159,7 +154,6 @@ func (s *Suite) TestMigrationStatus(c *tc.C) {
 				CACert:         "trust me",
 				AuthTag:        names.NewUserTag("admin").String(),
 				Password:       password,
-				Macaroons:      `[[{"l":"location","i":"id","s64":"qYAr8nQmJzPWKDppxigFtWaNv0dbzX7cJaligz98LLo"}]]`,
 				Token:          token,
 				SkipUserChecks: true,
 			},

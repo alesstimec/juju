@@ -38,6 +38,8 @@ func (*fakeAPISuite) TestFakeAPI(c *tc.C) {
 		Addrs:    srv.Addrs,
 		CACert:   jtesting.CACert,
 		ModelTag: names.NewModelTag(fakeUUID),
+		Tag:      names.NewUserTag("bar"),
+		Password: "secret",
 	}
 	_, err := api.Open(c.Context(), info, api.DialOpts{})
 	c.Assert(err, tc.ErrorIsNil)

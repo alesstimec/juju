@@ -16,7 +16,7 @@ import (
 
 	"github.com/juju/juju/apiserver"
 	"github.com/juju/juju/apiserver/apiserverhttp"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	"github.com/juju/juju/core/auditlog"
 	corebackups "github.com/juju/juju/core/backups"
 	"github.com/juju/juju/core/changestream"
@@ -251,8 +251,8 @@ func (config ManifoldConfig) start(ctx context.Context, getter dependency.Getter
 		return nil, errors.Trace(err)
 	}
 
-	var macaroonAuthenticator macaroon.LocalMacaroonAuthenticator
-	if err := getter.Get(config.AuthenticatorName, &macaroonAuthenticator); err != nil {
+	var stateAuthenticator *stateauthenticator.Authenticator
+	if err := getter.Get(config.AuthenticatorName, &stateAuthenticator); err != nil {
 		return nil, errors.Trace(err)
 	}
 
@@ -374,7 +374,7 @@ func (config ManifoldConfig) start(ctx context.Context, getter dependency.Getter
 		LeaseManager:                      leaseManager,
 		RegisterIntrospectionHTTPHandlers: config.RegisterIntrospectionHTTPHandlers,
 		UpgradeComplete:                   upgradeLock.IsUnlocked,
-		LocalMacaroonAuthenticator:        macaroonAuthenticator,
+		StateAuthenticator:                stateAuthenticator,
 		JWTParser:                         jwtParser,
 		GetAuditConfig:                    getAuditConfig,
 		NewServer:                         newServerShim,

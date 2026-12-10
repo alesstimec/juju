@@ -1043,11 +1043,10 @@ func (w *Worker) openAPIConn(ctx context.Context, targetInfo coremigration.Targe
 
 func (w *Worker) openAPIConnForModel(ctx context.Context, targetInfo coremigration.TargetInfo, modelUUID string) (api.Connection, error) {
 	apiInfo := &api.Info{
-		Addrs:     targetInfo.Addrs,
-		CACert:    targetInfo.CACert,
-		Password:  targetInfo.Password,
-		ModelTag:  names.NewModelTag(modelUUID),
-		Macaroons: targetInfo.Macaroons,
+		Addrs:    targetInfo.Addrs,
+		CACert:   targetInfo.CACert,
+		Password: targetInfo.Password,
+		ModelTag: names.NewModelTag(modelUUID),
 	}
 	if targetInfo.User != "" {
 		if !names.IsValidUser(targetInfo.User) {

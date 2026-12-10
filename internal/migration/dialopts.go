@@ -14,7 +14,7 @@ import (
 // using the given TargetInfo. If TargetInfo contains a session token,
 // it creates a SessionTokenLoginProvider for authenticating with JIMM controllers.
 // If no session token is present, it returns nil, which is treated as legacy
-// authentication i.e. username/password or macaroons.
+// authentication i.e. username/password.
 func NewLoginProvider(targetInfo migration.TargetInfo) api.LoginProvider {
 	if targetInfo.Token != "" {
 		return api.NewSessionTokenLoginProvider(targetInfo.Token, nil, nil)

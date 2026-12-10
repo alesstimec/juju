@@ -9,19 +9,16 @@ import (
 	"reflect"
 	stdtesting "testing"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 	"gopkg.in/httprequest.v1"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/api/base"
 	apiservertesting "github.com/juju/juju/apiserver/testing"
 	"github.com/juju/juju/core/version"
 	"github.com/juju/juju/internal/testing"
-	jujutesting "github.com/juju/juju/juju/testing"
 	"github.com/juju/juju/rpc/params"
 )
 
@@ -48,6 +45,8 @@ func (s *httpSuite) SetUpTest(c *tc.C) {
 		CACert:         testing.CACert,
 		ControllerUUID: testing.ControllerTag.Id(),
 		ModelTag:       testing.ModelTag,
+		Tag:            names.NewUserTag("admin"),
+		Password:       "secret",
 	}
 	var err error
 	s.conn, err = api.Open(c.Context(), info, api.DialOpts{})
@@ -271,8 +270,7 @@ func (s *httpSuite) TestAuthHTTPRequest(c *tc.C) {
 	req := s.authHTTPRequest(c, apiInfo)
 	_, _, ok := req.BasicAuth()
 	c.Assert(ok, tc.IsFalse)
-	c.Assert(req.Header, tc.HasLen, 2)
-	c.Assert(req.Header.Get(httpbakery.BakeryProtocolHeader), tc.Equals, "3")
+	c.Assert(req.Header, tc.HasLen, 1)
 	c.Assert(req.Header.Get(params.JujuClientVersion), tc.Equals, version.Current.String())
 
 	apiInfo.Nonce = "foo"
@@ -280,7 +278,7 @@ func (s *httpSuite) TestAuthHTTPRequest(c *tc.C) {
 	_, _, ok = req.BasicAuth()
 	c.Assert(ok, tc.IsFalse)
 	c.Assert(req.Header.Get(params.MachineNonceHeader), tc.Equals, "foo")
-	c.Assert(req.Header.Get(httpbakery.BakeryProtocolHeader), tc.Equals, "3")
+	c.Assert(req.Header.Get(params.JujuClientVersion), tc.Equals, version.Current.String())
 
 	apiInfo.Tag = names.NewMachineTag("123")
 	apiInfo.Password = "password"
@@ -290,16 +288,7 @@ func (s *httpSuite) TestAuthHTTPRequest(c *tc.C) {
 	c.Assert(user, tc.Equals, "machine-123")
 	c.Assert(pass, tc.Equals, "password")
 	c.Assert(req.Header.Get(params.MachineNonceHeader), tc.Equals, "foo")
-	c.Assert(req.Header.Get(httpbakery.BakeryProtocolHeader), tc.Equals, "3")
-
-	mac, err := jujutesting.NewMacaroon("id")
-	c.Assert(err, tc.ErrorIsNil)
-	apiInfo.Macaroons = []macaroon.Slice{{mac}}
-	req = s.authHTTPRequest(c, apiInfo)
-	c.Assert(req.Header.Get(params.MachineNonceHeader), tc.Equals, "foo")
-	c.Assert(req.Header.Get(httpbakery.BakeryProtocolHeader), tc.Equals, "3")
-	macaroons := httpbakery.RequestMacaroons(req)
-	jujutesting.MacaroonsEqual(c, macaroons, apiInfo.Macaroons)
+	c.Assert(req.Header.Get(params.JujuClientVersion), tc.Equals, version.Current.String())
 }
 
 func (s *httpSuite) authHTTPRequest(c *tc.C, info *api.Info) *http.Request {

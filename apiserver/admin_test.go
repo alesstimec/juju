@@ -4,12 +4,9 @@
 package apiserver_test
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 	stdtesting "testing"
 	"time"
@@ -45,6 +42,30 @@ import (
 	"github.com/juju/juju/rpc"
 	"github.com/juju/juju/rpc/params"
 )
+
+// loginWithUserPass performs an Admin v3 user/password login on the given
+// connection using the user-pass login provider, returning any error. This
+// replaces the former api.Connection.Login method.
+func loginWithUserPass(ctx context.Context, conn api.Connection, tag names.Tag, password, nonce string) error {
+	_, err := api.NewUserPassLoginProvider(tag, password, nonce).Login(ctx, conn)
+	return err
+}
+
+// openModelAPIWithLogin opens a model API connection and performs a user
+// password (or agent nonce) login via api.Open, so that the returned
+// connection has its facade versions and other login result state populated.
+// Use this (rather than openModelAPIWithoutLogin plus a bare provider.Login)
+// when the test subsequently makes client facade calls on the connection.
+func (s *loginSuite) openModelAPIWithLogin(c *tc.C, modelUUID string, tag names.Tag, password, nonce string) api.Connection {
+	info := s.ModelApiInfo(modelUUID)
+	info.Tag = tag
+	info.Password = password
+	info.Nonce = nonce
+	conn, err := api.Open(c.Context(), info, fastDialOpts)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
 
 const (
 	clientFacadeVersion           = 8
@@ -125,7 +146,6 @@ func (s *loginSuite) openModelAPIWithoutLogin(c *tc.C, modelUUID string) api.Con
 	info := s.ModelApiInfo(modelUUID)
 	info.Tag = nil
 	info.Password = ""
-	info.Macaroons = nil
 	info.SkipLogin = true
 	conn, err := api.Open(c.Context(), info, api.DialOpts{})
 	c.Assert(err, tc.ErrorIsNil)
@@ -181,7 +201,7 @@ func (s *loginSuite) TestBadLogin(c *tc.C) {
 			c.Check(strings.Contains(err.Error(), `unknown facade type "Machiner"`), tc.IsTrue)
 
 			// Since these are user login tests, the nonce is empty.
-			err = st.Login(c.Context(), t.tag, t.password, "", nil)
+			err = loginWithUserPass(c.Context(), st, t.tag, t.password, "")
 			rErr, ok := errors.AsType[*rpc.RequestError](err)
 			c.Assert(ok, tc.IsTrue)
 			c.Assert(rErr, tc.DeepEquals, t.err)
@@ -222,7 +242,7 @@ func (s *loginSuite) TestLoginAsDeactivatedUser(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Since these are user login tests, the nonce is empty.
-	err = st.Login(c.Context(), userTag, pass, "", nil)
+	err = loginWithUserPass(c.Context(), st, userTag, pass, "")
 
 	// The error message should not leak that the user is disabled.
 	rErr, ok := errors.AsType[*rpc.RequestError](err)
@@ -265,7 +285,7 @@ func (s *loginSuite) TestLoginAsDeletedUser(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Since these are user login tests, the nonce is empty.
-	err = st.Login(c.Context(), userTag, pass, "", nil)
+	err = loginWithUserPass(c.Context(), st, userTag, pass, "")
 	rErr, ok := errors.AsType[*rpc.RequestError](err)
 	c.Assert(ok, tc.IsTrue)
 	c.Assert(rErr, tc.DeepEquals, &rpc.RequestError{
@@ -390,9 +410,7 @@ func (s *loginSuite) TestLoginValidationDuringUpgrade(c *tc.C) {
 }
 
 func (s *loginSuite) testLoginDuringMaintenance(c *tc.C, check func(api.Connection)) {
-	st := s.openAPIWithoutLogin(c)
-	err := st.Login(c.Context(), jujutesting.AdminUser, jujutesting.AdminSecret, "", nil)
-	c.Assert(err, tc.ErrorIsNil)
+	st := s.openModelAPIWithLogin(c, s.ControllerModelUUID(), jujutesting.AdminUser, jujutesting.AdminSecret, "")
 
 	check(st)
 }
@@ -445,7 +463,7 @@ func (s *loginSuite) TestControllerModel(c *tc.C) {
 
 	st := s.openAPIWithoutLogin(c)
 
-	err := st.Login(c.Context(), jujutesting.AdminUser, jujutesting.AdminSecret, "", nil)
+	err := loginWithUserPass(c.Context(), st, jujutesting.AdminUser, jujutesting.AdminSecret, "")
 	c.Assert(err, tc.ErrorIsNil)
 
 	s.assertRemoteModel(c, st, names.NewModelTag(s.ControllerModelUUID()))
@@ -454,7 +472,7 @@ func (s *loginSuite) TestControllerModel(c *tc.C) {
 func (s *loginSuite) TestControllerModelBadCreds(c *tc.C) {
 	st := s.openAPIWithoutLogin(c)
 
-	err := st.Login(c.Context(), jujutesting.AdminUser, "bad-password", "", nil)
+	err := loginWithUserPass(c.Context(), st, jujutesting.AdminUser, "bad-password", "")
 	assertInvalidEntityPassword(c, err)
 }
 
@@ -463,7 +481,7 @@ func (s *loginSuite) TestNonExistentModel(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	st := s.openModelAPIWithoutLogin(c, uuid.String())
 
-	err = st.Login(c.Context(), jujutesting.AdminUser, jujutesting.AdminSecret, "", nil)
+	err = loginWithUserPass(c.Context(), st, jujutesting.AdminUser, jujutesting.AdminSecret, "")
 	rErr, ok := errors.AsType[*rpc.RequestError](err)
 	c.Assert(ok, tc.IsTrue)
 	c.Assert(rErr, tc.DeepEquals, &rpc.RequestError{
@@ -561,13 +579,10 @@ func (s *loginSuite) TestLoginToModelBeingImported(c *tc.C) {
 	s.seedMachine(c, modelUUID, password, nonce)
 	s.beginImport(c, modelUUID)
 
-	st := s.openModelAPIWithoutLogin(c, modelUUID.String())
-
 	machineTag := names.NewMachineTag("0")
-	err := st.Login(c.Context(), machineTag, password, nonce, nil)
-	c.Assert(err, tc.ErrorIsNil)
+	st := s.openModelAPIWithLogin(c, modelUUID.String(), machineTag, password, nonce)
 
-	_, err = apimachiner.NewClient(st).Machine(c.Context(), machineTag)
+	_, err := apimachiner.NewClient(st).Machine(c.Context(), machineTag)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -580,7 +595,7 @@ func (s *loginSuite) TestLoginToUnactivatedModelWithoutImport(c *tc.C) {
 
 	st := s.openModelAPIWithoutLogin(c, modelUUID.String())
 
-	err := st.Login(c.Context(), names.NewMachineTag("0"), "some-password", "nonce", nil)
+	err := loginWithUserPass(c.Context(), st, names.NewMachineTag("0"), "some-password", "nonce")
 	rErr, ok := errors.AsType[*rpc.RequestError](err)
 	c.Assert(ok, tc.IsTrue)
 	c.Assert(rErr, tc.DeepEquals, &rpc.RequestError{
@@ -599,13 +614,10 @@ func (s *loginSuite) TestUserLoginToModelBeingImported(c *tc.C) {
 	s.seedModelDB(c, modelUUID, "being-imported")
 	s.beginImport(c, modelUUID)
 
-	st := s.openModelAPIWithoutLogin(c, modelUUID.String())
-
-	err := st.Login(c.Context(), jujutesting.AdminUser, jujutesting.AdminSecret, "", nil)
-	c.Assert(err, tc.ErrorIsNil)
+	st := s.openModelAPIWithLogin(c, modelUUID.String(), jujutesting.AdminUser, jujutesting.AdminSecret, "")
 
 	var result params.FullStatus
-	err = st.APICall(c.Context(), "Client", clientFacadeVersion, "", "FullStatus", nil, &result)
+	err := st.APICall(c.Context(), "Client", clientFacadeVersion, "", "FullStatus", nil, &result)
 	c.Assert(err, tc.ErrorMatches, ".*migration in progress, model is importing.*")
 }
 
@@ -694,7 +706,7 @@ func (s *loginSuite) TestOtherModel(c *tc.C) {
 
 	st := s.openModelAPIWithoutLogin(c, s.DefaultModelUUID.String())
 
-	err = st.Login(c.Context(), userTag, pass, "", nil)
+	err = loginWithUserPass(c.Context(), st, userTag, pass, "")
 	c.Assert(err, tc.ErrorIsNil)
 	s.assertRemoteModel(c, st, names.NewModelTag(s.DefaultModelUUID.String()))
 }
@@ -877,14 +889,6 @@ func assertInvalidEntityPassword(c *tc.C, err error) {
 	})
 }
 
-func assertPermissionDenied(c *tc.C, err error) {
-	rErr, ok := errors.AsType[*rpc.RequestError](err)
-	c.Assert(ok, tc.IsTrue)
-	c.Assert(rErr, tc.DeepEquals, &rpc.RequestError{
-		Message: "permission denied",
-		Code:    "unauthorized access",
-	})
-}
 func TestMigrationSuite(t *stdtesting.T) {
 	tc.Run(t, &migrationSuite{})
 }
@@ -955,42 +959,10 @@ func (s *loginV3Suite) TestClientLoginToControllerNoAccessToControllerModel(c *t
 func (s *loginV3Suite) TestClientLoginToRootOldClient(c *tc.C) {
 	info := s.ControllerModelApiInfo()
 	info.Tag = nil
-	info.Password = ""
-	info.Macaroons = nil
 	info.SkipLogin = true
 	apiState, err := api.Open(c.Context(), info, api.DialOpts{})
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = apiState.APICall(c.Context(), "Admin", 2, "", "Login", struct{}{}, nil)
 	c.Assert(err, tc.ErrorMatches, ".*this version of Juju does not support login from old clients.*")
-}
-
-// errorTransport implements http.RoundTripper by always
-// returning the given error from RoundTrip when it visits
-// the given URL (otherwise it uses the fallback transport.
-type errorTransport struct {
-	err      error
-	location string
-	fallback http.RoundTripper
-}
-
-func (t errorTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.String() == t.location+"/publickey" {
-		if req.Body != nil {
-			req.Body.Close()
-		}
-		return nil, t.err
-	}
-	if req.URL.String() == t.location+"/discharge/info" {
-		if req.Body != nil {
-			req.Body.Close()
-		}
-		return &http.Response{
-			Request:    req,
-			StatusCode: http.StatusNotFound,
-			Header:     http.Header{"Content-Type": {"application/text"}},
-			Body:       io.NopCloser(bytes.NewReader([]byte(""))),
-		}, nil
-	}
-	return t.fallback.RoundTrip(req)
 }

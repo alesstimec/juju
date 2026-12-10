@@ -417,7 +417,7 @@ func (s *serviceSuite) TestInitiateMigration(c *tc.C) {
 	c.Check(captured.ModelUUID, tc.Equals, s.modelUUID)
 	c.Check(captured.TargetControllerUUID, tc.Equals, s.controllerUUID)
 	c.Check(captured.TargetUser, tc.Equals, "admin")
-	c.Check(captured.TargetMacaroons, tc.Equals, "")
+	c.Check(captured.TargetPassword, tc.Equals, "secret")
 	c.Check(captured.TargetAddrs, tc.HasLen, 1)
 	c.Check(captured.TargetAddrs[0].UUID, tc.Not(tc.Equals), "")
 	c.Check(captured.TargetAddrs[0].Address, tc.Equals, "10.0.0.1:17070")

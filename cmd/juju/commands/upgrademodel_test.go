@@ -75,9 +75,6 @@ func (s *upgradeModelSuite) upgradeModelCommand(c *tc.C, isCAAS bool) (*gomock.C
 	}, nil)
 	s.store.EXPECT().CurrentModel("c-1").AnyTimes().Return("m-1", nil)
 	s.store.EXPECT().AccountDetails("c-1").AnyTimes().Return(&jujuclient.AccountDetails{User: "foo"}, nil)
-	cookieJar := mocks.NewMockCookieJar(ctrl)
-	cookieJar.EXPECT().Save().AnyTimes().Return(nil)
-	s.store.EXPECT().CookieJar("c-1").AnyTimes().Return(cookieJar, nil)
 
 	modelType := model.IAAS
 	if isCAAS {

@@ -12,12 +12,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/clock"
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api/base"
 	"github.com/juju/juju/core/network"
@@ -67,20 +65,14 @@ type Info struct {
 	// to use after connecting -- if any -- and should probably be extracted.
 
 	// SkipLogin, if true, skips the Login call on connection. It is an
-	// error to set Tag, Password, or Macaroons if SkipLogin is true.
+	// error to set Tag or Password if SkipLogin is true.
 	SkipLogin bool `yaml:"-"`
 
 	// Tag holds the name of the entity that is connecting.
-	// If this is nil, and the password is empty, macaroon authentication
-	// will be used to log in unless SkipLogin is true.
 	Tag names.Tag
 
 	// Password holds the password for the administrator or connecting entity.
 	Password string
-
-	// Macaroons holds a slice of macaroon.Slice that may be used to
-	// authenticate with the API server.
-	Macaroons []macaroon.Slice `yaml:",omitempty"`
 
 	// Nonce holds the nonce used when provisioning the machine. Used
 	// only by the machine agent.
@@ -124,9 +116,6 @@ func (info *Info) Validate() error {
 		}
 		if info.Password != "" {
 			return errors.NotValidf("specifying Password and SkipLogin")
-		}
-		if len(info.Macaroons) > 0 {
-			return errors.NotValidf("specifying Macaroons and SkipLogin")
 		}
 	}
 	return nil
@@ -225,13 +214,6 @@ type DialOpts struct {
 	// unsuccessful connection attempts. If this is
 	// zero, only one attempt will be made.
 	RetryDelay time.Duration
-
-	// BakeryClient is the httpbakery Client, which
-	// is used to do the macaroon-based authorization.
-	// This and the *http.Client inside it are copied
-	// by Open, and any RoundTripper field
-	// the HTTP client is ignored.
-	BakeryClient *httpbakery.Client
 
 	// InsecureSkipVerify skips TLS certificate verification
 	// when connecting to the controller. This should only
@@ -381,9 +363,6 @@ type Connection interface {
 	// the connection.
 	PublicDNSName() string
 
-	// These are a bit off -- ServerVersion is apparently not known until after
-	// Login()? Maybe evidence of need for a separate AuthenticatedConnection..?
-	Login(ctx context.Context, name names.Tag, password, nonce string, ms []macaroon.Slice) error
 	ServerVersion() (semversion.Number, bool)
 
 	// APICaller provides the facility to make API calls directly.

@@ -8,7 +8,6 @@ import (
 	stdtesting "testing"
 
 	"github.com/canonical/gomock/gomock"
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
@@ -30,9 +29,7 @@ type agentAuthenticatorSuite struct {
 	agentAuthenticatorGetter   *MockAgentAuthenticatorGetter
 	agentPasswordServiceGetter *MockAgentPasswordServiceGetter
 	agentPasswordService       *MockAgentPasswordService
-	controllerConfigService    *MockControllerConfigService
 	accessService              *MockAccessService
-	macaroonService            *MockMacaroonService
 }
 
 func TestAgentAuthenticatorSuite(t *stdtesting.T) {
@@ -155,22 +152,13 @@ func (s *agentAuthenticatorSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.agentPasswordServiceGetter = NewMockAgentPasswordServiceGetter(ctrl)
 	s.agentPasswordServiceGetter.EXPECT().GetAgentPasswordServiceForModel(gomock.Any(), gomock.Any()).Return(s.agentPasswordService, nil)
 
-	s.controllerConfigService = NewMockControllerConfigService(ctrl)
-	s.controllerConfigService.EXPECT().ControllerConfig(gomock.Any()).Return(testing.FakeControllerConfig(), nil).AnyTimes()
-
 	s.accessService = NewMockAccessService(ctrl)
-
-	s.macaroonService = NewMockMacaroonService(ctrl)
-	s.macaroonService.EXPECT().GetLocalUsersKey(gomock.Any()).Return(bakery.MustGenerateKey(), nil).MinTimes(1)
-	s.macaroonService.EXPECT().GetLocalUsersThirdPartyKey(gomock.Any()).Return(bakery.MustGenerateKey(), nil).MinTimes(1)
 
 	authenticator, err := NewAuthenticator(
 		c.Context(),
 		model.UUID(testing.ModelTag.Id()),
-		s.controllerConfigService,
 		s.agentPasswordServiceGetter,
 		s.accessService,
-		s.macaroonService,
 		s.agentAuthenticatorGetter,
 		clock.WallClock,
 	)

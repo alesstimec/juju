@@ -9,7 +9,6 @@ import (
 	"github.com/juju/collections/set"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/core/migration"
@@ -114,37 +113,33 @@ the current model:
 
 func (s *controllerInternalSuite) TestTargetToAPIInfoLocalUser(c *tc.C) {
 	targetInfo := migration.TargetInfo{
-		Addrs:     []string{"6.6.6.6"},
-		CACert:    testing.CACert,
-		User:      "fred",
-		Password:  "sekret",
-		Macaroons: []macaroon.Slice{{}},
+		Addrs:    []string{"6.6.6.6"},
+		CACert:   testing.CACert,
+		User:     "fred",
+		Password: "sekret",
 	}
 	apiInfo, err := targetToAPIInfo(&targetInfo)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(apiInfo, tc.DeepEquals, &api.Info{
-		Addrs:     targetInfo.Addrs,
-		CACert:    targetInfo.CACert,
-		Tag:       names.NewUserTag(targetInfo.User),
-		Password:  targetInfo.Password,
-		Macaroons: targetInfo.Macaroons,
+		Addrs:    targetInfo.Addrs,
+		CACert:   targetInfo.CACert,
+		Tag:      names.NewUserTag(targetInfo.User),
+		Password: targetInfo.Password,
 	})
 }
 
 func (s *controllerInternalSuite) TestTargetToAPIInfoExternalUser(c *tc.C) {
 	targetInfo := migration.TargetInfo{
-		Addrs:     []string{"6.6.6.6"},
-		CACert:    testing.CACert,
-		User:      "fred@external",
-		Password:  "sekret",
-		Macaroons: []macaroon.Slice{{}},
+		Addrs:    []string{"6.6.6.6"},
+		CACert:   testing.CACert,
+		User:     "fred@external",
+		Password: "sekret",
 	}
 	apiInfo, err := targetToAPIInfo(&targetInfo)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(apiInfo, tc.DeepEquals, &api.Info{
-		Addrs:     targetInfo.Addrs,
-		CACert:    targetInfo.CACert,
-		Password:  targetInfo.Password,
-		Macaroons: targetInfo.Macaroons,
+		Addrs:    targetInfo.Addrs,
+		CACert:   targetInfo.CACert,
+		Password: targetInfo.Password,
 	})
 }

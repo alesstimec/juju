@@ -10,14 +10,12 @@ import (
 	"io"
 	"os"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
 	"github.com/juju/names/v6"
 	"golang.org/x/crypto/ssh/terminal"
 
 	"github.com/juju/juju/api"
-	"github.com/juju/juju/api/authentication"
 	"github.com/juju/juju/api/jujuclient"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
@@ -229,13 +227,8 @@ func (c *changePasswordCommand) updateUserPassword(ctx *cmd.Context) error {
 		ctx.Infof("Password for %q has been changed.", c.User)
 	} else {
 		if c.accountDetails.Password != "" {
-			// Log back in with macaroon authentication, so we can
-			// discard the password without having to log back in
-			// immediately.
-			if err := c.recordMacaroon(ctx, newPassword); err != nil {
-				return errors.Annotate(err, "recording macaroon")
-			}
-			// Wipe the password from disk. In the event of an
+			// Wipe the password from disk. The user must log in
+			// again with the new password. In the event of an
 			// error occurring after SetPassword and before the
 			// account details being updated, the user will be
 			// able to recover by running "juju login".
@@ -247,27 +240,6 @@ func (c *changePasswordCommand) updateUserPassword(ctx *cmd.Context) error {
 		ctx.Infof("Your password has been changed.")
 	}
 	return nil
-}
-
-func (c *changePasswordCommand) recordMacaroon(ctx context.Context, password string) error {
-	accountDetails := &jujuclient.AccountDetails{User: c.accountDetails.User}
-	args, err := c.NewAPIConnectionParams(
-		c.ClientStore(), c.controllerName, "", accountDetails,
-	)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	args.DialOpts.BakeryClient.InteractionMethods = []httpbakery.Interactor{
-		authentication.NewInteractor(accountDetails.User, func(string) (string, error) {
-			return password, nil
-		}),
-		httpbakery.WebBrowserInteractor{},
-	}
-	api, err := c.newAPIConnection(ctx, args)
-	if err != nil {
-		return errors.Annotate(err, "connecting to API")
-	}
-	return api.Close()
 }
 
 func readAndConfirmPassword(ctx *cmd.Context) (string, error) {

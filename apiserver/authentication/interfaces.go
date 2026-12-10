@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/permission"
@@ -59,10 +57,6 @@ type AuthParams struct {
 
 	// Nonce is used for agent auth.
 	Nonce string
-
-	// These are used for macaroon auth.
-	Macaroons     []macaroon.Slice
-	BakeryVersion bakery.Version
 }
 
 // PermissionDelegator is an interface that represents a window back into the

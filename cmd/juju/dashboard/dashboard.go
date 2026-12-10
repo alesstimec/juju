@@ -306,7 +306,6 @@ func (c *dashboardCommand) showCredentials(ctx *cmd.Context) error {
 	if c.hideCreds {
 		return nil
 	}
-	// TODO(wallyworld) - what to do if we are using a macaroon.
 	accountDetails, err := c.CurrentAccountDetails()
 	if err != nil {
 		return errors.Annotate(err, "cannot retrieve credentials")

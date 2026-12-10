@@ -79,7 +79,6 @@ func makeFacadeV8(
 	}
 	return NewAPIV8(
 		api,
-		ctx.LocalMacaroonMinter(),
 		ctx.DomainServices().ModelMigration(),
 	)
 }

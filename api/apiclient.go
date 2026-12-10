@@ -152,16 +152,7 @@ func Open(ctx context.Context, info *Info, opts DialOpts) (Connection, error) {
 	client := rpc.NewConn(jsoncodec.New(dialResult.conn), nil)
 	client.Start(ctx)
 
-	bakeryClient := opts.BakeryClient
-	if bakeryClient == nil {
-		bakeryClient = httpbakery.NewClient()
-	} else {
-		// Make a copy of the bakery client and its HTTP client
-		c := *opts.BakeryClient
-		bakeryClient = &c
-		httpc := *bakeryClient.Client
-		bakeryClient.Client = &httpc
-	}
+	bakeryClient := httpbakery.NewClient()
 
 	httpsTransport := newPrimaryHTTPTransport(dialResult.tlsConfig)
 
@@ -192,7 +183,7 @@ func Open(ctx context.Context, info *Info, opts DialOpts) (Connection, error) {
 	// is refactored we fall back to using the user-pass login provider
 	// with information from Info.
 	if loginProvider == nil {
-		loginProvider = NewLegacyLoginProvider(info.Tag, info.Password, info.Nonce, info.Macaroons, CookieURLFromHost(host))
+		loginProvider = NewUserPassLoginProvider(info.Tag, info.Password, info.Nonce)
 	}
 
 	c := &conn{

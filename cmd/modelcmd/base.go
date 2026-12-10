@@ -4,21 +4,16 @@
 package modelcmd
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
-	"net/http"
-	"os"
 	"strings"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
-	"golang.org/x/crypto/ssh/terminal"
+	"github.com/juju/names/v6"
 
 	"github.com/juju/juju/api"
-	"github.com/juju/juju/api/authentication"
 	"github.com/juju/juju/api/base"
 	"github.com/juju/juju/api/client/modelmanager"
 	"github.com/juju/juju/api/jujuclient"
@@ -106,8 +101,7 @@ type Command interface {
 	// SetEmbedded sets whether the command is being run inside a controller.
 	SetEmbedded(bool)
 
-	// closeAPIContexts closes any API contexts that have been opened.
-	closeAPIContexts()
+	// initContexts initialises the command's execution context.
 	initContexts(*cmd.Context)
 	setRunStarted()
 }
@@ -124,10 +118,8 @@ type CommandBase struct {
 	cmd.CommandBase
 	FilesystemCommand
 	cmdContext    *cmd.Context
-	apiContexts   map[string]*apiContext
 	modelAPI_     ModelAPI
 	apiOpenFunc   api.OpenFunc
-	authOpts      AuthOpts
 	runStarted    bool
 	refreshModels func(context.Context, jujuclient.ClientStore, string) error
 	// sessionLoginFactory provides an session token based
@@ -154,19 +146,6 @@ func (c *CommandBase) setRunStarted() {
 	c.runStarted = true
 }
 
-// closeAPIContexts closes any API contexts that have
-// been created.
-//
-//nolint:unused
-func (c *CommandBase) closeAPIContexts() {
-	for name, ctx := range c.apiContexts {
-		if err := ctx.Close(); err != nil {
-			logger.Errorf(context.TODO(), "%v", err)
-		}
-		delete(c.apiContexts, name)
-	}
-}
-
 // SetEmbedded sets whether the command is embedded.
 func (c *CommandBase) SetEmbedded(embedded bool) {
 	c.Embedded = embedded
@@ -179,7 +158,6 @@ func (c *CommandBase) SetEmbedded(embedded bool) {
 
 // SetFlags implements cmd.Command.SetFlags.
 func (c *CommandBase) SetFlags(f *gnuflag.FlagSet) {
-	c.authOpts.SetFlags(f)
 }
 
 // SetModelAPI sets the api used to access model information.
@@ -258,6 +236,9 @@ func (c *CommandBase) NewAPIRootWithDialOpts(
 	// Some login providers, for example, refresh a user's token.
 	if err == nil && param.AccountDetails != nil {
 		param.AccountDetails.LastKnownAccess = conn.ControllerAccess()
+		// A lazily acquired password is written back onto the account
+		// details by the login provider's password getter, so persisting
+		// the account details here also persists that password.
 		err := store.UpdateAccount(controllerName, *param.AccountDetails)
 		if err != nil {
 			logger.Errorf(ctx, "cannot update account information: %v", err)
@@ -321,21 +302,18 @@ func (c *CommandBase) NewAPIConnectionParams(
 	accountDetails *jujuclient.AccountDetails,
 ) (juju.NewAPIConnectionParams, error) {
 	c.assertRunStarted()
-	bakeryClient, err := c.BakeryClient(store, controllerName)
-	if err != nil {
-		return juju.NewAPIConnectionParams{}, errors.Trace(err)
-	}
-	var getPassword func(username string) (string, error)
 	var cmdOut io.Writer
+	var getPassword func(string) (string, error)
 	if c.cmdContext != nil {
-		getPassword = func(username string) (string, error) {
-			fmt.Fprintf(c.cmdContext.Stderr, "please enter password for %s on %s: ", username, controllerName)
-			defer fmt.Fprintln(c.cmdContext.Stderr)
-			return readPassword(c.cmdContext.Stdin)
-		}
 		cmdOut = c.cmdContext.Stderr
-	} else {
+		cmdContext := c.cmdContext
 		getPassword = func(username string) (string, error) {
+			fmt.Fprintf(cmdContext.Stderr, "please enter password for %s on %s: ", username, controllerName)
+			defer fmt.Fprintln(cmdContext.Stderr)
+			return readPassword(cmdContext.Stdin)
+		}
+	} else {
+		getPassword = func(string) (string, error) {
 			return "", errors.New("no context to prompt for password")
 		}
 	}
@@ -344,37 +322,11 @@ func (c *CommandBase) NewAPIConnectionParams(
 		store, controllerName, modelName,
 		accountDetails,
 		c.Embedded,
-		bakeryClient,
 		c.apiOpen,
 		getPassword,
 		cmdOut,
 		c.sessionTokenLoginFactory(),
 	)
-}
-
-// HTTPClient returns an http.Client that contains the loaded
-// persistent cookie jar. Note that this client is not good for
-// connecting to the Juju API itself because it does not
-// have the correct TLS setup - use api.Connection.HTTPClient
-// for that.
-func (c *CommandBase) HTTPClient(store jujuclient.ClientStore, controllerName string) (*http.Client, error) {
-	c.assertRunStarted()
-	bakeryClient, err := c.BakeryClient(store, controllerName)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return bakeryClient.Client, nil
-}
-
-// BakeryClient returns a macaroon bakery client that
-// uses the same HTTP client returned by HTTPClient.
-func (c *CommandBase) BakeryClient(store jujuclient.CookieStore, controllerName string) (*httpbakery.Client, error) {
-	c.assertRunStarted()
-	ctx, err := c.getAPIContext(store, controllerName)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return ctx.NewBakeryClient(), nil
 }
 
 // APIOpen establishes a connection to the API server using the
@@ -483,52 +435,9 @@ func (c *CommandBase) ControllerUUID(store jujuclient.ClientStore, controllerNam
 	return ctrl.ControllerUUID, nil
 }
 
-// getAPIContext returns an apiContext for the given controller.
-// It will return the same context if called twice for the same controller.
-// The context will be closed when closeAPIContexts is called.
-func (c *CommandBase) getAPIContext(store jujuclient.CookieStore, controllerName string) (*apiContext, error) {
-	c.assertRunStarted()
-	if ctx := c.apiContexts[controllerName]; ctx != nil {
-		return ctx, nil
-	}
-	if controllerName == "" {
-		return nil, errors.New("cannot get API context from empty controller name")
-	}
-	c.authOpts.Embedded = c.Embedded
-	ctx, err := newAPIContext(c.cmdContext, &c.authOpts, store, controllerName)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	c.apiContexts[controllerName] = ctx
-	return ctx, nil
-}
-
-// CookieJar returns the cookie jar that is used to store auth credentials
-// when connecting to the API.
-func (c *CommandBase) CookieJar(store jujuclient.CookieStore, controllerName string) (http.CookieJar, error) {
-	ctx, err := c.getAPIContext(store, controllerName)
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return ctx.CookieJar(), nil
-}
-
-// ClearControllerMacaroons will remove all macaroons stored
-// for the given controller from the persistent cookie jar.
-// This is called both from 'juju logout' and a failed 'juju register'.
-func (c *CommandBase) ClearControllerMacaroons(store jujuclient.CookieStore, controllerName string) error {
-	ctx, err := c.getAPIContext(store, controllerName)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	ctx.jar.RemoveAll()
-	return nil
-}
-
 func (c *CommandBase) initContexts(ctx *cmd.Context) {
 	c.StdContext = context.Background()
 	c.cmdContext = ctx
-	c.apiContexts = make(map[string]*apiContext)
 }
 
 // WrapBase wraps the specified Command. This should be
@@ -566,7 +475,6 @@ func (c *baseCommandWrapper) SetEmbedded(embedded bool) {
 
 // Run implements Command.Run.
 func (w *baseCommandWrapper) Run(ctx *cmd.Context) error {
-	defer w.closeAPIContexts()
 	w.initContexts(ctx)
 	w.setRunStarted()
 	return w.Command.Run(ctx)
@@ -582,7 +490,6 @@ func newAPIConnectionParams(
 	modelName string,
 	accountDetails *jujuclient.AccountDetails,
 	embedded bool,
-	bakery *httpbakery.Client,
 	apiOpen api.OpenFunc,
 	getPassword func(string) (string, error),
 	cmdOut io.Writer,
@@ -600,7 +507,6 @@ func newAPIConnectionParams(
 		modelUUID = modelDetails.ModelUUID
 	}
 	dialOpts := api.DefaultDialOpts()
-	dialOpts.BakeryClient = bakery
 
 	if accountDetails == nil {
 		return juju.NewAPIConnectionParams{}, errors.Annotatef(errNotLogged, "controller %q", controllerName)
@@ -624,45 +530,35 @@ func newAPIConnectionParams(
 				},
 			),
 		)
+	} else if accountDetails.User != "" && accountDetails.Password == "" && !embedded {
+		// A saved local user with no stored password: defer prompting
+		// until the login is actually attempted, so that OIDC or other
+		// providers can succeed without triggering a password prompt.
+		// The acquired password is written back onto the account details
+		// as soon as it is resolved, so that both the juju login flow and
+		// NewAPIRootWithDialOpts persist it to the client store after a
+		// successful login.
+		dialOpts.LoginProvider = api.NewLazyUserPassLoginProvider(
+			names.NewUserTag(accountDetails.User),
+			func() (string, error) {
+				pw, err := getPassword(accountDetails.User)
+				if err != nil {
+					return "", errors.Trace(err)
+				}
+				accountDetails.Password = pw
+				return pw, nil
+			},
+			"",
+		)
 	}
-
-	// Embedded clients with macaroons cannot discharge.
-	if accountDetails != nil && !embedded {
-		bakery.InteractionMethods = []httpbakery.Interactor{
-			authentication.NewInteractor(accountDetails.User, getPassword),
-			httpbakery.WebBrowserInteractor{},
-		}
-	}
-
 	return juju.NewAPIConnectionParams{
 		ControllerStore: store,
 		ControllerName:  controllerName,
 		AccountDetails:  accountDetails,
 		ModelUUID:       modelUUID,
 		DialOpts:        dialOpts,
-		OpenAPI:         OpenAPIFuncWithMacaroons(apiOpen, store, controllerName),
+		OpenAPI:         apiOpen,
 	}, nil
-}
-
-// OpenAPIFuncWithMacaroons is a middleware to ensure that we have a set of
-// macaroons for a given open request.
-func OpenAPIFuncWithMacaroons(apiOpen api.OpenFunc, store jujuclient.ClientStore, controllerName string) api.OpenFunc {
-	return func(ctx context.Context, info *api.Info, dialOpts api.DialOpts) (api.Connection, error) {
-		// When attempting to connect to the non websocket fronted HTTPS
-		// endpoints, we need to ensure that we have a series of macaroons
-		// correctly set if there isn't a password.
-		if info != nil && info.Password == "" && len(info.Macaroons) == 0 {
-			cookieJar, err := store.CookieJar(controllerName)
-			if err != nil {
-				return nil, errors.Trace(err)
-			}
-
-			cookieURL := api.CookieURLFromHost(api.PreferredHost(info))
-			info.Macaroons = httpbakery.MacaroonsForURL(cookieJar, cookieURL)
-		}
-
-		return apiOpen(ctx, info, dialOpts)
-	}
 }
 
 // NewGetBootstrapConfigParamsFunc returns a function that, given a controller name,
@@ -773,34 +669,6 @@ func (g bootstrapConfigGetter) getBootstrapConfigParams(controllerName string) (
 			IsControllerCloud: bootstrapConfig.Cloud == controllerDetails.Cloud,
 		},
 		cfg, nil
-}
-
-// TODO(axw) this is now in three places: change-password,
-// register, and here. Refactor and move to a common location.
-func readPassword(stdin io.Reader) (string, error) {
-	if f, ok := stdin.(*os.File); ok && terminal.IsTerminal(int(f.Fd())) {
-		password, err := terminal.ReadPassword(int(f.Fd()))
-		return string(password), err
-	}
-	return readLine(stdin)
-}
-
-func readLine(stdin io.Reader) (string, error) {
-	// Read one byte at a time to avoid reading beyond the delimiter.
-	line, err := bufio.NewReader(byteAtATimeReader{stdin}).ReadString('\n')
-	if err != nil {
-		return "", errors.Trace(err)
-	}
-	return line[:len(line)-1], nil
-}
-
-type byteAtATimeReader struct {
-	io.Reader
-}
-
-// Read is part of the io.Reader interface.
-func (r byteAtATimeReader) Read(out []byte) (int, error) {
-	return r.Reader.Read(out[:1])
 }
 
 // wrapper is implemented by types that wrap a command.

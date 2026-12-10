@@ -58,7 +58,7 @@ type migrationTargetAuth struct {
 	MigrationUUID          string `db:"migration_uuid"`
 	ExternalControllerUUID string `db:"external_controller_uuid"`
 	TargetUser             string `db:"target_user"`
-	TargetMacaroons        string `db:"target_macaroons"`
+	TargetPassword         string `db:"target_password"`
 	TargetToken            string `db:"target_token"`
 	TargetSkipUserChecks   bool   `db:"target_skip_user_checks"`
 }

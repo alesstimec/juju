@@ -101,15 +101,6 @@ func (a *admin) login(ctx context.Context, req params.LoginRequest, loginVersion
 	}
 
 	authResult, err := a.authenticate(ctx, modelConn.connectable, req)
-	if err, ok := errors.Cause(err).(*apiservererrors.DischargeRequiredError); ok {
-		loginResult := params.LoginResult{
-			DischargeRequired:       err.LegacyMacaroon,
-			BakeryDischargeRequired: err.Macaroon,
-			DischargeRequiredReason: err.Error(),
-		}
-		logger.Infof(ctx, "login failed with discharge-required error: %v", err)
-		return loginResult, nil
-	}
 	if err != nil {
 		return fail, errors.Trace(err)
 	}
@@ -262,9 +253,9 @@ func (a *admin) authenticate(ctx context.Context, modelConnectable bool, req par
 
 	switch result.tag.(type) {
 	case nil:
-		// Macaroon logins are always for users.
+		// Token logins are always for users.
 	case names.UserTag:
-		if result.tag.Id() == api.AnonymousUsername && len(req.Macaroons) == 0 {
+		if result.tag.Id() == api.AnonymousUsername {
 			result.anonymousLogin = true
 			result.userLogin = false
 		}
@@ -281,12 +272,10 @@ func (a *admin) authenticate(ctx context.Context, modelConnectable bool, req par
 	controllerConn := false
 	if !result.anonymousLogin {
 		authParams := authentication.AuthParams{
-			AuthTag:       result.tag,
-			Credentials:   req.Credentials,
-			Nonce:         req.Nonce,
-			Token:         req.Token,
-			Macaroons:     req.Macaroons,
-			BakeryVersion: req.BakeryVersion,
+			AuthTag:     result.tag,
+			Credentials: req.Credentials,
+			Nonce:       req.Nonce,
+			Token:       req.Token,
 		}
 
 		authenticated := false
@@ -304,7 +293,7 @@ func (a *admin) authenticate(ctx context.Context, modelConnectable bool, req par
 
 			authenticated = true
 			a.root.authInfo = authInfo
-			// Token and macaroon logins do not necessarily carry an AuthTag in the
+			// Token logins do not necessarily carry an AuthTag in the
 			// request. Without the authenticated identity here, maintenance
 			// restrictions receive a nil tag and treat the login as anonymous,
 			// skipping the importing and exporting restrictions for users.
@@ -512,9 +501,6 @@ func makeRedirectError(redirectionTarget model.ModelRedirection) error {
 }
 
 func (a *admin) handleAuthError(err error) error {
-	if err, ok := errors.Cause(err).(*apiservererrors.DischargeRequiredError); ok {
-		return err
-	}
 	if !a.srv.upgradeComplete() {
 		// An upgrade, migration or similar operation is in
 		// progress. It is possible for logins to fail until this

@@ -5,7 +5,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/juju/clock"
 	"github.com/juju/collections/set"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/core/changestream"
@@ -869,11 +867,6 @@ func (s *Service) InitiateMigration(ctx context.Context, targetInfo migration.Ta
 		return "", errors.Capture(err)
 	}
 
-	macaroonsJSON, err := marshalMacaroons(targetInfo.Macaroons)
-	if err != nil {
-		return "", errors.Errorf("marshalling target macaroons: %w", err)
-	}
-
 	targetAddrs := make([]modelmigrationinternal.ExternalControllerAddress, len(targetInfo.Addrs))
 	for i, addr := range targetInfo.Addrs {
 		addrUUID, err := uuid.NewUUID()
@@ -894,7 +887,7 @@ func (s *Service) InitiateMigration(ctx context.Context, targetInfo migration.Ta
 		TargetAddrs:           targetAddrs,
 		TargetCACert:          targetInfo.CACert,
 		TargetUser:            targetInfo.User,
-		TargetMacaroons:       macaroonsJSON,
+		TargetPassword:        targetInfo.Password,
 		TargetToken:           targetInfo.Token,
 		TargetSkipUserChecks:  targetInfo.SkipUserChecks,
 	}
@@ -905,10 +898,6 @@ func (s *Service) InitiateMigration(ctx context.Context, targetInfo migration.Ta
 }
 
 func decodeMigration(mig modelmigrationinternal.Migration) (modelmigration.Migration, error) {
-	macaroons, err := unmarshalMacaroons(mig.Target.Macaroons)
-	if err != nil {
-		return modelmigration.Migration{}, errors.Errorf("unmarshalling target macaroons: %w", err)
-	}
 	return modelmigration.Migration{
 		UUID:             mig.UUID,
 		Phase:            mig.Phase,
@@ -919,36 +908,11 @@ func decodeMigration(mig modelmigrationinternal.Migration) (modelmigration.Migra
 			Addrs:           mig.Target.Addrs,
 			CACert:          mig.Target.CACert,
 			User:            mig.Target.User,
-			Macaroons:       macaroons,
+			Password:        mig.Target.Password,
 			Token:           mig.Target.Token,
 			SkipUserChecks:  mig.Target.SkipUserChecks,
 		},
 	}, nil
-}
-
-// marshalMacaroons serialises a slice of macaroon slices to the JSON form
-// stored in model_migration_export_target_auth.target_macaroons.
-func marshalMacaroons(macaroons []macaroon.Slice) (string, error) {
-	if len(macaroons) == 0 {
-		return "", nil
-	}
-	b, err := json.Marshal(macaroons)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	return string(b), nil
-}
-
-// unmarshalMacaroons reverses marshalMacaroons.
-func unmarshalMacaroons(data string) ([]macaroon.Slice, error) {
-	if data == "" {
-		return nil, nil
-	}
-	var macaroons []macaroon.Slice
-	if err := json.Unmarshal([]byte(data), &macaroons); err != nil {
-		return nil, errors.Capture(err)
-	}
-	return macaroons, nil
 }
 
 // WatchForMigration returns a notification watcher that fires when this model

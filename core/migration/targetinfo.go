@@ -5,7 +5,6 @@ package migration
 
 import (
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/network"
@@ -41,10 +40,6 @@ type TargetInfo struct {
 	// Password holds the password to use with User.
 	Password string
 
-	// Macaroons holds macaroons to use with User. At least one of
-	// Password or Macaroons must be set.
-	Macaroons []macaroon.Slice
-
 	// Token holds an optional token string to use for authentication
 	// specifically with a JIMM controller.
 	Token string
@@ -54,14 +49,6 @@ type TargetInfo struct {
 	// This is useful for migrations to a JIMM controller, where
 	// no local users will exist.
 	SkipUserChecks bool
-}
-
-// NeedsPasswordMacaroon reports whether targetInfo has a password that
-// must be exchanged for a migration macaroon before it can be persisted:
-// that is, a password is present and there's no token or macaroon already
-// usable in its place.
-func (info TargetInfo) NeedsPasswordMacaroon() bool {
-	return info.Password != "" && len(info.Macaroons) == 0 && info.Token == ""
 }
 
 // Validate returns an error if the TargetInfo contains bad data. Nil
@@ -81,12 +68,12 @@ func (info *TargetInfo) Validate() error {
 		}
 	}
 
-	if info.User == "" && len(info.Macaroons) == 0 {
+	if info.User == "" {
 		return errors.Errorf("empty User %w", coreerrors.NotValid)
 	}
 
-	if info.Password == "" && len(info.Macaroons) == 0 && info.Token == "" {
-		return errors.Errorf("missing Password, Macaroons or Token %w", coreerrors.NotValid)
+	if info.Password == "" && info.Token == "" {
+		return errors.Errorf("missing Password or Token %w", coreerrors.NotValid)
 	}
 
 	return nil

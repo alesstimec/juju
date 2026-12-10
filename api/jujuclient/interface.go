@@ -4,10 +4,6 @@
 package jujuclient
 
 import (
-	"net/http"
-
-	"gopkg.in/macaroon.v2"
-
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/model"
@@ -97,11 +93,6 @@ type AccountDetails struct {
 
 	// LastKnownAccess is the last known access level for the account.
 	LastKnownAccess string `yaml:"last-known-access,omitempty"`
-
-	// Macaroons, if set, are used for the account login.
-	// They are only set when using the MemStore implementation,
-	// and are used by embedded commands. The are not written to disk.
-	Macaroons []macaroon.Slice `yaml:"-"`
 
 	// SessionToken, if set, is used for login.
 	SessionToken string `yaml:"access-token,omitempty"`
@@ -343,24 +334,6 @@ type BootstrapConfigGetter interface {
 	BootstrapConfigForController(string) (*BootstrapConfig, error)
 }
 
-// CookieJar is the interface implemented by cookie jars.
-type CookieJar interface {
-	http.CookieJar
-
-	// RemoveAll removes all the cookies (note: this doesn't
-	// save the cookie file).
-	RemoveAll()
-
-	// Save saves the cookies.
-	Save() error
-}
-
-// CookieStore allows the retrieval of cookie jars for storage
-// of per-controller authorization information.
-type CookieStore interface {
-	CookieJar(controllerName string) (CookieJar, error)
-}
-
 // ControllerStore is an amalgamation of ControllerUpdater, ControllerRemover,
 // and ControllerGetter.
 type ControllerStore interface {
@@ -404,5 +377,4 @@ type ClientStore interface {
 	ControllerStore
 	CredentialStore
 	ModelStore
-	CookieStore
 }

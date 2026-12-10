@@ -16,7 +16,6 @@ import (
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/api/base"
@@ -32,7 +31,6 @@ import (
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/juju"
 	"github.com/juju/juju/juju/keys"
-	jujutesting "github.com/juju/juju/juju/testing"
 	"github.com/juju/juju/rpc/jsoncodec"
 	"github.com/juju/juju/rpc/params"
 )
@@ -233,27 +231,6 @@ func (s *NewAPIClientSuite) TestWithInfoNoAddresses(c *tc.C) {
 	c.Assert(st, tc.IsNil)
 }
 
-func (s *NewAPIClientSuite) TestWithMacaroons(c *tc.C) {
-	store := newClientStore(c, "withmac")
-	mac, err := jujutesting.NewMacaroon("id")
-	c.Assert(err, tc.ErrorIsNil)
-	err = store.UpdateAccount("withmac", jujuclient.AccountDetails{
-		User:      "admin",
-		Password:  "",
-		Macaroons: []macaroon.Slice{{mac}},
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	ad, err := store.AccountDetails("withmac")
-	c.Assert(err, tc.ErrorIsNil)
-	info, _, err := juju.ConnectionInfo(juju.NewAPIConnectionParams{
-		ControllerName:  "withmac",
-		ControllerStore: store,
-		AccountDetails:  ad,
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(info.Macaroons, tc.DeepEquals, []macaroon.Slice{{mac}})
-}
-
 func (s *NewAPIClientSuite) TestWithAddressOverride(c *tc.C) {
 	store := newClientStore(c, "controllername")
 	ad, err := store.AccountDetails("controllername")
@@ -384,7 +361,7 @@ func (s *NewAPIClientSuite) TestDialedAddressIsCached(c *tc.C) {
 				"example2": {"0.2.2.2"},
 			},
 		},
-		AccountDetails: new(jujuclient.AccountDetails),
+		AccountDetails: &jujuclient.AccountDetails{User: "admin", Password: "secret"},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	defer conn.Close()
@@ -455,7 +432,7 @@ func (s *NewAPIClientSuite) TestWithExistingDNSCache(c *tc.C) {
 				return nil, errors.New("no DNS available")
 			}),
 		},
-		AccountDetails: new(jujuclient.AccountDetails),
+		AccountDetails: &jujuclient.AccountDetails{User: "admin", Password: "secret"},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	defer conn.Close()
@@ -516,7 +493,7 @@ func (s *NewAPIClientSuite) TestEndpointFiltering(c *tc.C) {
 				return nil, errors.New("no DNS available")
 			}),
 		},
-		AccountDetails: new(jujuclient.AccountDetails),
+		AccountDetails: &jujuclient.AccountDetails{User: "admin", Password: "secret"},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	defer conn.Close()
@@ -557,7 +534,7 @@ func setupControllerWithPathSegment(c *tc.C, store *jujuclient.MemStore, modelUU
 				return jsoncodec.NetJSONConn(apitesting.FakeAPIServer(apiConn)), nil
 			},
 		},
-		AccountDetails: new(jujuclient.AccountDetails),
+		AccountDetails: &jujuclient.AccountDetails{User: "admin", Password: "secret"},
 		ModelUUID:      modelUUID,
 	})
 	c.Assert(err, tc.ErrorIsNil)

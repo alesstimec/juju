@@ -5,7 +5,6 @@ package migrationmaster
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"gopkg.in/httprequest.v1"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api/base"
 	"github.com/juju/juju/api/common"
@@ -97,13 +95,6 @@ func (c *Client) MigrationStatus(ctx context.Context) (migration.MigrationStatus
 		return empty, errors.Annotatef(err, "unable to parse auth tag")
 	}
 
-	var macs []macaroon.Slice
-	if target.Macaroons != "" {
-		if err := json.Unmarshal([]byte(target.Macaroons), &macs); err != nil {
-			return empty, errors.Annotatef(err, "unmarshalling macaroon")
-		}
-	}
-
 	return migration.MigrationStatus{
 		MigrationId:      status.MigrationId,
 		ModelUUID:        modelTag.Id(),
@@ -115,7 +106,6 @@ func (c *Client) MigrationStatus(ctx context.Context) (migration.MigrationStatus
 			CACert:         target.CACert,
 			User:           authTag.Id(),
 			Password:       target.Password,
-			Macaroons:      macs,
 			Token:          target.Token,
 			SkipUserChecks: target.SkipUserChecks,
 		},

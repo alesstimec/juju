@@ -15,6 +15,7 @@ import (
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/apiserver"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	servertesting "github.com/juju/juju/apiserver/testing"
 	"github.com/juju/juju/core/auditlog"
 	"github.com/juju/juju/core/model"
@@ -41,7 +42,6 @@ func (s *auditConfigSuite) openAPIWithoutLogin(c *tc.C) api.Connection {
 	info := s.ControllerModelApiInfo()
 	info.Tag = nil
 	info.Password = ""
-	info.Macaroons = nil
 	info.SkipLogin = true
 	conn, err := api.Open(c.Context(), info, api.DialOpts{})
 	c.Assert(err, tc.ErrorIsNil)
@@ -225,6 +225,9 @@ func (s *auditConfigSuite) TestAuditLoggingUsesExcludeMethods(c *tc.C) {
 
 func (s *auditConfigSuite) TestNewServerValidatesConfig(c *tc.C) {
 	cfg := testing.DefaultServerConfig(c, nil)
+	// Validate checks StateAuthenticator before GetAuditConfig; supply a
+	// stand-in so this test reaches the GetAuditConfig check it targets.
+	cfg.StateAuthenticator = &stateauthenticator.Authenticator{}
 	cfg.GetAuditConfig = nil
 	cfg.DomainServicesGetter = s.DomainServicesGetter(c, s.NoopObjectStore(c), s.NoopLeaseManager(c))
 

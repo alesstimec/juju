@@ -5,7 +5,6 @@ package migrationmaster
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
@@ -131,10 +130,6 @@ func (api *API) MigrationStatus(ctx context.Context) (params.MasterMigrationStat
 	}
 
 	target := migrationInfo.Target
-	macsJSON, err := json.Marshal(target.Macaroons)
-	if err != nil {
-		return empty, errors.Annotate(err, "marshalling macaroons")
-	}
 	return params.MasterMigrationStatus{
 		Spec: params.MigrationSpec{
 			ModelTag: names.NewModelTag(modelInfo.UUID.String()).String(),
@@ -144,7 +139,6 @@ func (api *API) MigrationStatus(ctx context.Context) (params.MasterMigrationStat
 				CACert:         target.CACert,
 				AuthTag:        names.NewUserTag(target.User).String(),
 				Password:       target.Password,
-				Macaroons:      string(macsJSON),
 				SkipUserChecks: target.SkipUserChecks,
 				Token:          target.Token,
 			},

@@ -29,6 +29,12 @@ func TestConnectionSuite(t *testing.T) {
 	tc.Run(t, &connectionSuite{})
 }
 
+// login performs a user/password login on the connection using the
+// user-pass login provider, replacing the former api.Connection.Login.
+func login(c *tc.C, conn api.Connection, tag names.Tag, password string) error {
+	return api.LoginWithProvider(c, conn, api.NewUserPassLoginProvider(tag, password, ""))
+}
+
 func (s *connectionSuite) TestCloseMultipleOk(c *tc.C) {
 	conn := newRPCConnection()
 	broken := make(chan struct{})
@@ -90,7 +96,7 @@ func (s *connectionSuite) apiConnection(c *tc.C) api.Connection {
 
 func (s *connectionSuite) TestAPIHostPortsAlwaysIncludesTheConnection(c *tc.C) {
 	apiConn := s.apiConnection(c)
-	err := apiConn.Login(c.Context(), names.NewUserTag("admin"), jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, names.NewUserTag("admin"), jujutesting.AdminSecret)
 	c.Assert(err, tc.ErrorIsNil)
 
 	hostPortList := apiConn.APIHostPorts()
@@ -132,7 +138,7 @@ func (s *connectionSuite) TestAPIHostPortsExcludesAddressesWithPath(c *tc.C) {
 		Broken:        broken,
 		Closed:        make(chan struct{}),
 	})
-	err := apiConn.Login(c.Context(), names.NewUserTag("admin"), jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, names.NewUserTag("admin"), jujutesting.AdminSecret)
 	c.Assert(err, tc.ErrorIsNil)
 
 	hostPortList := apiConn.APIHostPorts()
@@ -172,7 +178,7 @@ func (s *connectionSuite) TestAPIHostPortsDoesNotIncludeConnectionProxy(c *tc.C)
 		Closed:        make(chan struct{}),
 		Proxier:       proxytest.NewMockTunnelProxier(),
 	})
-	err := apiConn.Login(c.Context(), names.NewUserTag("admin"), jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, names.NewUserTag("admin"), jujutesting.AdminSecret)
 	c.Assert(err, tc.ErrorIsNil)
 
 	hostPortList := apiConn.APIHostPorts()
@@ -189,7 +195,7 @@ func (s *connectionSuite) TestTags(c *tc.C) {
 	modelTag, ok := apiConn.ModelTag()
 	c.Check(ok, tc.IsTrue)
 	c.Assert(modelTag, tc.DeepEquals, coretesting.ModelTag)
-	err := apiConn.Login(c.Context(), jujutesting.AdminUser, jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, jujutesting.AdminUser, jujutesting.AdminSecret)
 	c.Assert(err, tc.ErrorIsNil)
 	// Now that we've logged in, ModelTag should still be the same.
 	modelTag, ok = apiConn.ModelTag()
@@ -201,7 +207,7 @@ func (s *connectionSuite) TestTags(c *tc.C) {
 
 func (s *connectionSuite) TestLoginSetsControllerAccess(c *tc.C) {
 	apiConn := s.apiConnection(c)
-	err := apiConn.Login(c.Context(), names.NewUserTag("admin"), jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, names.NewUserTag("admin"), jujutesting.AdminSecret)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(apiConn.ControllerAccess(), tc.Equals, "superuser")
 }
@@ -242,7 +248,7 @@ func (s *connectionSuite) TestLoginToMigratedModel(c *tc.C) {
 		Broken:        broken,
 		Closed:        make(chan struct{}),
 	})
-	err := apiConn.Login(c.Context(), names.NewUserTag("admin"), jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, names.NewUserTag("admin"), jujutesting.AdminSecret)
 
 	redirErr, ok := errors.Cause(err).(*api.RedirectError)
 	c.Assert(ok, tc.Equals, true)
@@ -258,7 +264,7 @@ func (s *connectionSuite) TestLoginToMigratedModel(c *tc.C) {
 
 func (s *connectionSuite) TestBestFacadeVersion(c *tc.C) {
 	apiConn := s.apiConnection(c)
-	err := apiConn.Login(c.Context(), names.NewUserTag("admin"), jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, names.NewUserTag("admin"), jujutesting.AdminSecret)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(apiConn.BestFacadeVersion("Client"), tc.Equals, 8)
 }
@@ -334,7 +340,7 @@ func (s *connectionSuite) TestAPIHostPortsMovesConnectedValueFirst(c *tc.C) {
 		Broken:        broken,
 		Closed:        make(chan struct{}),
 	})
-	err := apiConn.Login(c.Context(), names.NewUserTag("admin"), jujutesting.AdminSecret, "", nil)
+	err := login(c, apiConn, names.NewUserTag("admin"), jujutesting.AdminSecret)
 	c.Assert(err, tc.ErrorIsNil)
 	hostPorts := apiConn.APIHostPorts()
 	// We should have rotate the server we connected to as the first item,

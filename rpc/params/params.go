@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
 	"github.com/juju/errors"
 	"github.com/juju/proxy"
 	"gopkg.in/macaroon.v2"
@@ -552,20 +551,13 @@ type Creds struct {
 }
 
 // LoginRequest holds credentials for identifying an entity to the Login v1
-// facade. AuthTag holds the tag of the user to connect as. If it is empty,
-// then the provided macaroon slices will be used for authentication (if
-// any one is valid, the authentication succeeds). If there are no
-// valid macaroons and macaroon authentication is configured,
-// the LoginResult will contain a macaroon that when
-// discharged, may allow access.
+// facade. AuthTag holds the tag of the user to connect as. Credentials holds
+// the user's password, or the nonce for agent authentication. Token holds a
+// JSON Web Token (JWT) for OIDC logins.
 type LoginRequest struct {
-	AuthTag       string           `json:"auth-tag"`
-	Credentials   string           `json:"credentials"`
-	Nonce         string           `json:"nonce"`
-	Macaroons     []macaroon.Slice `json:"macaroons"`
-	BakeryVersion bakery.Version   `json:"bakery-version,omitzero"`
-
-	// Token represents a JSON Web Token (JWT).
+	AuthTag       string `json:"auth-tag"`
+	Credentials   string `json:"credentials"`
+	Nonce         string `json:"nonce"`
 	Token         string `json:"token,omitempty"`
 	CLIArgs       string `json:"cli-args,omitempty"`
 	UserData      string `json:"user-data"`
@@ -881,31 +873,6 @@ type AuthUserInfo struct {
 
 // LoginResult holds the result of an Admin Login call.
 type LoginResult struct {
-	// DischargeRequired implies that the login request has failed, and none of
-	// the other fields are populated. It contains a macaroon which, when
-	// discharged, will grant access on a subsequent call to Login.
-	// Note: It is OK to use the Macaroon type here as it is explicitly
-	// designed to provide stable serialisation of macaroons.  It's good
-	// practice to only use primitives in types that will be serialised,
-	// however because of the above it is suitable to use the Macaroon type
-	// here.
-	DischargeRequired *macaroon.Macaroon `json:"discharge-required,omitzero"`
-
-	// BakeryDischargeRequired implies that the login request has failed, and none of
-	// the other fields are populated. It contains a macaroon which, when
-	// discharged, will grant access on a subsequent call to Login.
-	// Note: It is OK to use the Macaroon type here as it is explicitly
-	// designed to provide stable serialisation of macaroons.  It's good
-	// practice to only use primitives in types that will be serialised,
-	// however because of the above it is suitable to use the Macaroon type
-	// here.
-	// This is the macaroon emitted by newer Juju controllers using bakery.v2.
-	BakeryDischargeRequired *bakery.Macaroon `json:"bakery-discharge-required,omitzero"`
-
-	// DischargeRequiredReason holds the reason that the above discharge was
-	// required.
-	DischargeRequiredReason string `json:"discharge-required-error,omitempty"`
-
 	// Servers is the list of API server addresses.
 	Servers [][]HostPort `json:"servers,omitempty"`
 
@@ -1410,9 +1377,8 @@ type WatchContainerStartArgs struct {
 
 // CLICommands holds credentials, model and a list of CLI commands to run.
 type CLICommands struct {
-	User        string           `json:"user"`
-	Credentials string           `json:"credentials,omitempty"`
-	Macaroons   []macaroon.Slice `json:"macaroons,omitempty"`
+	User        string `json:"user"`
+	Credentials string `json:"credentials,omitempty"`
 
 	ActiveBranch string   `json:"active-branch,omitempty"`
 	Commands     []string `json:"commands"`

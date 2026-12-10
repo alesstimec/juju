@@ -23,7 +23,7 @@ import (
 
 	coreapiserver "github.com/juju/juju/apiserver"
 	"github.com/juju/juju/apiserver/apiserverhttp"
-	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	"github.com/juju/juju/core/auditlog"
 	"github.com/juju/juju/core/changestream"
 	"github.com/juju/juju/core/flightrecorder"
@@ -52,7 +52,7 @@ type ManifoldSuite struct {
 	manifold dependency.Manifold
 
 	auditConfig             stubAuditConfig
-	authenticator           *mockAuthenticator
+	authenticator           *stateauthenticator.Authenticator
 	getter                  dependency.Getter
 	leaseManager            *lease.Manager
 	metricsCollector        *coreapiserver.Collector
@@ -98,7 +98,7 @@ func (s *ManifoldSuite) SetUpTest(c *tc.C) {
 func (s *ManifoldSuite) setupMocks(c *tc.C) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 
-	s.authenticator = &mockAuthenticator{}
+	s.authenticator = &stateauthenticator.Authenticator{}
 	s.mux = apiserverhttp.NewMux()
 	s.metricsCollector = coreapiserver.NewMetricsCollector()
 	s.upgradeGate = stubGateWaiter{}
@@ -277,23 +277,23 @@ func (s *ManifoldSuite) TestStart(c *tc.C) {
 	config.SSHProxy = nil
 
 	c.Assert(config, tc.DeepEquals, apiserver.Config{
-		LocalMacaroonAuthenticator: s.authenticator,
-		Mux:                        s.mux,
-		LeaseManager:               s.leaseManager,
-		MetricsCollector:           s.metricsCollector,
-		LogSink:                    s.logSink,
-		CharmhubHTTPClient:         s.charmhubHTTPClient,
-		DBGetter:                   s.dbGetter,
-		DomainServicesGetter:       s.domainServicesGetter,
-		ControllerConfigService:    s.controllerConfigService,
-		TracerGetter:               s.tracerGetter,
-		ObjectStoreGetter:          s.objectStoreGetter,
-		ModelService:               s.modelService,
-		JWTParser:                  s.jwtParser,
-		WatcherRegistryGetter:      s.watcherRegistryGetter,
-		FlightRecorder:             s.flightRecorder,
-		EphemeralProviderFactory:   s.providerFactory,
-		LogSinkConfig:              coreapiserver.DefaultLogSinkConfig(),
+		StateAuthenticator:       s.authenticator,
+		Mux:                      s.mux,
+		LeaseManager:             s.leaseManager,
+		MetricsCollector:         s.metricsCollector,
+		LogSink:                  s.logSink,
+		CharmhubHTTPClient:       s.charmhubHTTPClient,
+		DBGetter:                 s.dbGetter,
+		DomainServicesGetter:     s.domainServicesGetter,
+		ControllerConfigService:  s.controllerConfigService,
+		TracerGetter:             s.tracerGetter,
+		ObjectStoreGetter:        s.objectStoreGetter,
+		ModelService:             s.modelService,
+		JWTParser:                s.jwtParser,
+		WatcherRegistryGetter:    s.watcherRegistryGetter,
+		FlightRecorder:           s.flightRecorder,
+		EphemeralProviderFactory: s.providerFactory,
+		LogSinkConfig:            coreapiserver.DefaultLogSinkConfig(),
 	})
 }
 
@@ -373,10 +373,6 @@ type stubAuditConfig struct {
 func (c *stubAuditConfig) get() auditlog.Config {
 	c.MethodCall(c, "get")
 	return c.config
-}
-
-type mockAuthenticator struct {
-	macaroon.LocalMacaroonAuthenticator
 }
 
 type stubWatchableDBGetter struct{}

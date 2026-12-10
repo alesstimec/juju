@@ -15,7 +15,6 @@ import (
 	"strings"
 	stdtesting "testing"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
@@ -272,6 +271,7 @@ Welcome, bob. You are now logged into "controller-name".
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(account, tc.DeepEquals, &jujuclient.AccountDetails{
 		User:            "bob",
+		Password:        "hunter2",
 		LastKnownAccess: "login",
 	})
 }
@@ -880,10 +880,6 @@ func (s *RegisterSuite) encodeRegistrationDataWithAddrs(c *tc.C, info jujuclient
 }
 
 func (srv *mockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get(httpbakery.BakeryProtocolHeader) != "3" {
-		http.Error(w, "unexpected bakery version", http.StatusInternalServerError)
-		return
-	}
 	srv.requests = append(srv.requests, r)
 	requestBody, err := io.ReadAll(r.Body)
 	if err != nil {

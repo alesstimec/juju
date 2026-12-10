@@ -8,7 +8,6 @@ import (
 
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 )
@@ -26,10 +25,9 @@ type SimpleConfig struct {
 	// UUID of model to connect to (optional)
 	ModelUUID string
 
-	// Either Username/Password or Macaroons is required to get authentication.
-	Username  string
-	Password  string
-	Macaroons []macaroon.Slice
+	// Username and Password are required to get authentication.
+	Username string
+	Password string
 
 	// ClientID holds the client id part of client credentials used for authentication.
 	ClientID string
@@ -69,7 +67,6 @@ func NewSimple(opts SimpleConfig, dialOptions ...api.DialOption) (*SimpleConnect
 	if opts.Username != "" {
 		info.Tag = names.NewUserTag(opts.Username)
 		info.Password = opts.Password
-		info.Macaroons = opts.Macaroons
 	}
 
 	if err := info.Validate(); err != nil {

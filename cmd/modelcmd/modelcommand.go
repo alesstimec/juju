@@ -6,11 +6,9 @@ package modelcmd
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"strings"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
 
@@ -282,22 +280,6 @@ func (c *ModelCommandBase) ControllerDetails() (*jujuclient.ControllerDetails, e
 		return nil, errors.Trace(err)
 	}
 	return controllerDetails, nil
-}
-
-func (c *ModelCommandBase) BakeryClient() (*httpbakery.Client, error) {
-	controllerName, err := c.ControllerName()
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return c.CommandBase.BakeryClient(c.ClientStore(), controllerName)
-}
-
-func (c *ModelCommandBase) CookieJar() (http.CookieJar, error) {
-	controllerName, err := c.ControllerName()
-	if err != nil {
-		return nil, errors.Trace(err)
-	}
-	return c.CommandBase.CookieJar(c.ClientStore(), controllerName)
 }
 
 func (c *ModelCommandBase) NewAPIClient(ctx context.Context) (*apiclient.Client, error) {

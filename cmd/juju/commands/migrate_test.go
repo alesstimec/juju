@@ -6,15 +6,10 @@ package commands
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/url"
 	stdtesting "testing"
-	"time"
 
-	"github.com/go-macaroon-bakery/macaroon-bakery/v3/httpbakery"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/api/base"
@@ -26,7 +21,6 @@ import (
 	"github.com/juju/juju/cmd/modelcmd"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/internal/testing"
-	jujutesting "github.com/juju/juju/juju/testing"
 	"github.com/juju/juju/rpc/params"
 )
 
@@ -202,36 +196,7 @@ func (s *MigrateSuite) SetUpTest(c *tc.C) {
 		},
 	}
 
-	mac0, err := macaroon.New([]byte("secret0"), []byte("id0"), "location0", macaroon.LatestVersion)
-	c.Assert(err, tc.ErrorIsNil)
-	mac1, err := macaroon.New([]byte("secret1"), []byte("id1"), "location1", macaroon.LatestVersion)
-	c.Assert(err, tc.ErrorIsNil)
-
-	jar, err := s.store.CookieJar("target")
-	c.Assert(err, tc.ErrorIsNil)
-
-	s.targetControllerAPI = &fakeTargetControllerAPI{
-		cookieURL: &url.URL{
-			Scheme: "https",
-			Host:   "testing.invalid",
-			Path:   "/",
-		},
-		macaroons: []macaroon.Slice{{mac0}},
-	}
-	addCookie(c, jar, mac0, s.targetControllerAPI.cookieURL)
-	addCookie(c, jar, mac1, &url.URL{
-		Scheme: "https",
-		Host:   "tasting.invalid",
-		Path:   "/",
-	})
-
-}
-
-func addCookie(c *tc.C, jar http.CookieJar, mac *macaroon.Macaroon, url *url.URL) {
-	cookie, err := httpbakery.NewCookie(nil, macaroon.Slice{mac})
-	c.Assert(err, tc.ErrorIsNil)
-	cookie.Expires = time.Now().Add(time.Hour) // only persistent cookies are stored
-	jar.SetCookies(url, []*http.Cookie{cookie})
+	s.targetControllerAPI = &fakeTargetControllerAPI{}
 }
 
 func (s *MigrateSuite) TestMissingModel(c *tc.C) {
@@ -276,33 +241,6 @@ func (s *MigrateSuite) TestDryRunFails(c *tc.C) {
 	s.api.wantDryRunPrecheckErr = true
 	_, err := s.makeAndRun(c, "prod/model", "target", "--dry-run")
 	c.Assert(err, tc.ErrorMatches, "precheck failed")
-}
-
-func (s *MigrateSuite) TestSuccessMacaroons(c *tc.C) {
-	err := s.store.UpdateAccount("target", jujuclient.AccountDetails{
-		User:     "targetuser",
-		Password: "",
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	ctx, err := s.makeAndRun(c, "prod/model", "target")
-	c.Assert(err, tc.ErrorIsNil)
-
-	c.Check(cmdtesting.Stderr(ctx), tc.Matches, "Migration started with ID \"uuid:0\"\n")
-	// Extract macaroons so we can compare them separately
-	// (as they can't be compared using DeepEquals due to 'UnmarshaledAs')
-	macs := s.api.specSeen.TargetMacaroons
-	s.api.specSeen.TargetMacaroons = nil
-	jujutesting.MacaroonsEqual(c, macs, s.targetControllerAPI.macaroons)
-
-	c.Check(s.api.specSeen, tc.DeepEquals, &controller.MigrationSpec{
-		ModelUUID:             modelUUID,
-		TargetControllerUUID:  targetControllerUUID,
-		TargetControllerAlias: "target",
-		TargetAddrs:           []string{"1.2.3.4:5"},
-		TargetCACert:          "cert",
-		TargetUser:            "targetuser",
-	})
 }
 
 func (s *MigrateSuite) TestModelDoesntExist(c *tc.C) {
@@ -536,12 +474,6 @@ func (a *fakeUserAPI) UserInfo(ctx context.Context, _ []string, _ usermanager.In
 
 type fakeTargetControllerAPI struct {
 	api.Connection
-	cookieURL *url.URL
-	macaroons []macaroon.Slice
-}
-
-func (a *fakeTargetControllerAPI) CookieURL() *url.URL {
-	return a.cookieURL
 }
 
 func (a *fakeTargetControllerAPI) Close() error {

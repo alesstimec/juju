@@ -33,7 +33,6 @@ type MockClientStoreMockRecorder struct {
 	bootstrapConfigForControllerExpects []*gomock.Call1_2[string, *jujuclient.BootstrapConfig, error]
 	controllerByAPIEndpointsExpects     []*gomock.Call0V_3[string, *jujuclient.ControllerDetails, string, error]
 	controllerByNameExpects             []*gomock.Call1_2[string, *jujuclient.ControllerDetails, error]
-	cookieJarExpects                    []*gomock.Call1_2[string, jujuclient.CookieJar, error]
 	credentialForCloudExpects           []*gomock.Call1_2[string, *cloud.CloudCredential, error]
 	currentControllerExpects            []*gomock.Call0_2[string, error]
 	currentModelExpects                 []*gomock.Call1_2[string, string, error]
@@ -209,24 +208,6 @@ func (mr *MockClientStoreMockRecorder) ControllerByName(controllerName any) *Moc
 
 // MockClientStoreControllerByNameCall is the typed call wrapper for ControllerByName.
 type MockClientStoreControllerByNameCall = gomock.Call1_2[string, *jujuclient.ControllerDetails, error]
-
-// CookieJar mocks base method.
-func (m *MockClientStore) CookieJar(controllerName string) (jujuclient.CookieJar, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch1_2(&m.recorder.cookieJarExpects, m.ctrl, m, "CookieJar", controllerName)
-}
-
-// CookieJar indicates an expected call of CookieJar.
-func (mr *MockClientStoreMockRecorder) CookieJar(controllerName any) *MockClientStoreCookieJarCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall1_2[string, jujuclient.CookieJar, error](mr.mock.ctrl.T, mr.mock, "CookieJar", gomock.EnsureMatcher(controllerName))
-	mr.cookieJarExpects = append(mr.cookieJarExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockClientStoreCookieJarCall is the typed call wrapper for CookieJar.
-type MockClientStoreCookieJarCall = gomock.Call1_2[string, jujuclient.CookieJar, error]
 
 // CredentialForCloud mocks base method.
 func (m *MockClientStore) CredentialForCloud(arg0 string) (*cloud.CloudCredential, error) {

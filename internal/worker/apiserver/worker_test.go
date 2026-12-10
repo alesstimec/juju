@@ -19,6 +19,7 @@ import (
 
 	coreapiserver "github.com/juju/juju/apiserver"
 	"github.com/juju/juju/apiserver/apiserverhttp"
+	"github.com/juju/juju/apiserver/stateauthenticator"
 	corebackups "github.com/juju/juju/core/backups"
 	"github.com/juju/juju/core/flightrecorder"
 	"github.com/juju/juju/core/lease"
@@ -38,7 +39,7 @@ type workerFixture struct {
 	dataDir                  string
 	logDir                   string
 	logSinkConfig            coreapiserver.LogSinkConfig
-	authenticator            *mockAuthenticator
+	authenticator            *stateauthenticator.Authenticator
 	clock                    *testclock.Clock
 	mux                      *apiserverhttp.Mux
 	prometheusRegisterer     stubPrometheusRegisterer
@@ -74,7 +75,7 @@ func (s *workerFixture) setupMocks(c *tc.C) *gomock.Controller {
 	s.dataDir = c.MkDir()
 	s.logDir = c.MkDir()
 	s.logSinkConfig = coreapiserver.DefaultLogSinkConfig()
-	s.authenticator = &mockAuthenticator{}
+	s.authenticator = &stateauthenticator.Authenticator{}
 	s.clock = testclock.NewClock(time.Time{})
 	s.mux = apiserverhttp.NewMux()
 	s.prometheusRegisterer = stubPrometheusRegisterer{}
@@ -103,8 +104,8 @@ func (s *workerFixture) setupMocks(c *tc.C) *gomock.Controller {
 		DataDir:                           s.dataDir,
 		LogDir:                            s.logDir,
 		LogSinkConfig:                     s.logSinkConfig,
-		LocalMacaroonAuthenticator:        s.authenticator,
 		Clock:                             s.clock,
+		StateAuthenticator:                s.authenticator,
 		Mux:                               s.mux,
 		LeaseManager:                      s.leaseManager,
 		RegisterIntrospectionHTTPHandlers: func(func(string, http.Handler)) {},
@@ -193,8 +194,8 @@ func (s *WorkerValidationSuite) TestValidateErrors(c *tc.C) {
 		f:      func(cfg *apiserver.Config) { cfg.LogDir = "" },
 		expect: "empty LogDir not valid",
 	}, {
-		f:      func(cfg *apiserver.Config) { cfg.LocalMacaroonAuthenticator = nil },
-		expect: "nil LocalMacaroonAuthenticator not valid",
+		f:      func(cfg *apiserver.Config) { cfg.StateAuthenticator = nil },
+		expect: "nil StateAuthenticator not valid",
 	}, {
 		f:      func(cfg *apiserver.Config) { cfg.Clock = nil },
 		expect: "nil Clock not valid",

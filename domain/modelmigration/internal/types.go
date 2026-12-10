@@ -40,7 +40,7 @@ type MigrationSpec struct {
 	TargetAddrs           []ExternalControllerAddress
 	TargetCACert          string
 	TargetUser            string
-	TargetMacaroons       string
+	TargetPassword        string
 	TargetToken           string
 	TargetSkipUserChecks  bool
 }
@@ -69,7 +69,7 @@ type TargetInfo struct {
 	Addrs           []string
 	CACert          string
 	User            string
-	Macaroons       string
+	Password        string
 	Token           string
 	SkipUserChecks  bool
 }

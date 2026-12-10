@@ -5,12 +5,10 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api/base"
 	"github.com/juju/juju/api/common"
@@ -286,7 +284,6 @@ type MigrationSpec struct {
 	TargetCACert          string
 	TargetUser            string
 	TargetPassword        string
-	TargetMacaroons       []macaroon.Slice
 	TargetToken           string
 }
 
@@ -305,7 +302,7 @@ func (s *MigrationSpec) Validate() error {
 	if !names.IsValidUser(s.TargetUser) {
 		return errors.NotValidf("target user")
 	}
-	if s.TargetPassword == "" && len(s.TargetMacaroons) == 0 && s.TargetToken == "" {
+	if s.TargetPassword == "" && s.TargetToken == "" {
 		return errors.NotValidf("missing authentication secrets")
 	}
 	return nil
@@ -322,11 +319,6 @@ func (c *Client) InitiateMigration(ctx context.Context, spec MigrationSpec, dryR
 		return "", errors.Annotatef(err, "client-side validation failed")
 	}
 
-	macsJSON, err := macaroonsToJSON(spec.TargetMacaroons)
-	if err != nil {
-		return "", errors.Annotatef(err, "client-side validation failed")
-	}
-
 	args := params.InitiateMigrationArgs{
 		DryRun: dryRun,
 		Specs: []params.MigrationSpec{{
@@ -338,7 +330,6 @@ func (c *Client) InitiateMigration(ctx context.Context, spec MigrationSpec, dryR
 				CACert:          spec.TargetCACert,
 				AuthTag:         names.NewUserTag(spec.TargetUser).String(),
 				Password:        spec.TargetPassword,
-				Macaroons:       macsJSON,
 				SkipUserChecks:  spec.SkipUserChecks,
 				Token:           spec.TargetToken,
 			},
@@ -356,17 +347,6 @@ func (c *Client) InitiateMigration(ctx context.Context, spec MigrationSpec, dryR
 		return "", errors.Trace(result.Error)
 	}
 	return result.MigrationId, nil
-}
-
-func macaroonsToJSON(macs []macaroon.Slice) (string, error) {
-	if len(macs) == 0 {
-		return "", nil
-	}
-	out, err := json.Marshal(macs)
-	if err != nil {
-		return "", errors.Annotate(err, "marshalling macaroons")
-	}
-	return string(out), nil
 }
 
 type ControllerVersion struct {

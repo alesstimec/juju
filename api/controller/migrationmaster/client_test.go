@@ -5,7 +5,6 @@ package migrationmaster_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -18,7 +17,6 @@ import (
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 	"gopkg.in/httprequest.v1"
-	"gopkg.in/macaroon.v2"
 
 	"github.com/juju/juju/api/base"
 	apitesting "github.com/juju/juju/api/base/testing"
@@ -28,7 +26,6 @@ import (
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/internal/testhelpers"
 	"github.com/juju/juju/internal/uuid"
-	"github.com/juju/juju/juju/testing"
 	"github.com/juju/juju/rpc/params"
 )
 
@@ -72,12 +69,6 @@ func (s *ClientSuite) TestWatchCallError(c *tc.C) {
 }
 
 func (s *ClientSuite) TestMigrationStatus(c *tc.C) {
-	mac, err := macaroon.New([]byte("secret"), []byte("id"), "location", macaroon.LatestVersion)
-	c.Assert(err, tc.ErrorIsNil)
-	macs := []macaroon.Slice{{mac}}
-	macsJSON, err := json.Marshal(macs)
-	c.Assert(err, tc.ErrorIsNil)
-
 	modelUUID := uuid.MustNewUUID().String()
 	controllerUUID := uuid.MustNewUUID().String()
 	controllerTag := names.NewControllerTag(controllerUUID)
@@ -93,7 +84,6 @@ func (s *ClientSuite) TestMigrationStatus(c *tc.C) {
 					CACert:         "cert",
 					AuthTag:        names.NewUserTag("admin").String(),
 					Password:       "secret",
-					Macaroons:      string(macsJSON),
 					Token:          "token",
 					SkipUserChecks: true,
 				},
@@ -107,11 +97,6 @@ func (s *ClientSuite) TestMigrationStatus(c *tc.C) {
 	client := migrationmaster.NewClient(apiCaller, nil)
 	status, err := client.MigrationStatus(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	// Extract macaroons so we can compare them separately
-	// (as they can't be compared using DeepEquals due to 'UnmarshaledAs')
-	statusMacs := status.TargetInfo.Macaroons
-	status.TargetInfo.Macaroons = nil
-	testing.MacaroonEquals(c, statusMacs[0][0], mac)
 	c.Assert(status, tc.DeepEquals, migration.MigrationStatus{
 		MigrationId:      "id",
 		ModelUUID:        modelUUID,

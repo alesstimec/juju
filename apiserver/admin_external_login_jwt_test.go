@@ -99,15 +99,13 @@ func (s *externalUserJWTLoginSuite) TestExternalUserCreatedOnJWTLogin(c *tc.C) {
 
 	// Open an API connection using the JWT login provider. This triggers:
 	//   1. Client sends LoginRequest with Token set (the JWT).
-	//   2. Macaroon authenticator returns NotSupported (no macaroons).
-	//   3. JWT authenticator parses the token, extracts user-testuser@external.
+	//   2. JWT authenticator parses the token, extracts user-testuser@external.
 	//   4. admin.authenticate() validates permissions from the JWT claims.
 	//   5. On success, admin.authenticate() calls EnsureExternalUser, inserting
 	//      testuser@external into Juju's user table.
 	info := s.ControllerModelApiInfo()
 	info.Tag = nil
 	info.Password = ""
-	info.Macaroons = nil
 	apiState, err := api.Open(c.Context(), info, api.DialOpts{
 		LoginProvider: &jwtLoginProvider{
 			tag:   names.NewUserTag("testuser@external"),
@@ -148,7 +146,6 @@ func (s *externalUserJWTLoginSuite) TestExternalUserNotCreatedWhenJWTLoginUnauth
 	info := s.ControllerModelApiInfo()
 	info.Tag = nil
 	info.Password = ""
-	info.Macaroons = nil
 	_, err = api.Open(c.Context(), info, api.DialOpts{
 		LoginProvider: &jwtLoginProvider{
 			tag:   names.NewUserTag("testuser@external"),

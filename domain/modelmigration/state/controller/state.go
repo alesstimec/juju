@@ -244,7 +244,7 @@ func (s *State) InsertExport(ctx context.Context, spec modelmigrationinternal.Mi
 		MigrationUUID:          spec.MigrationUUID,
 		ExternalControllerUUID: spec.TargetControllerUUID,
 		TargetUser:             spec.TargetUser,
-		TargetMacaroons:        spec.TargetMacaroons,
+		TargetPassword:         spec.TargetPassword,
 		TargetToken:            spec.TargetToken,
 		TargetSkipUserChecks:   spec.TargetSkipUserChecks,
 	}
@@ -572,7 +572,7 @@ WHERE  controller_uuid = $entityUUID.uuid
 			Addrs:           addresses,
 			CACert:          ctrl.CACert,
 			User:            auth.TargetUser,
-			Macaroons:       auth.TargetMacaroons,
+			Password:        auth.TargetPassword,
 			Token:           auth.TargetToken,
 			SkipUserChecks:  auth.TargetSkipUserChecks,
 		},
@@ -2274,7 +2274,7 @@ INSERT INTO model_migration_export_phase (*) VALUES ($migrationPhaseEntry.*)
 	scrubAuthStmt, err := s.Prepare(`
 UPDATE model_migration_export_target_auth
 SET    target_user = '',
-       target_macaroons = '',
+       target_password = '',
        target_token = ''
 WHERE  migration_uuid = $migrationUUIDArg.migration_uuid
 `, migrationUUIDArg{})

@@ -232,40 +232,49 @@ func (s *LoginCommandSuite) TestLoginWithExistingInvalidPassword(c *tc.C) {
 Welcome, other-user. (.|\n)+`)
 }
 
-func (s *LoginCommandSuite) TestLoginWithMacaroons(c *tc.C) {
-	err := s.store.RemoveAccount("testing")
-	c.Assert(err, tc.ErrorIsNil)
-	stdout, stderr, code := runLogin(c, "")
-	c.Check(stderr, tc.Matches, `
-Welcome, user@external. You are now logged into "testing".
-
-There are no models available(.|\n)*`[1:])
-	c.Check(stdout, tc.Equals, ``)
-	c.Assert(code, tc.Equals, 0)
-	c.Assert(s.apiConnectionParams.AccountDetails, tc.DeepEquals, &jujuclient.AccountDetails{})
-}
-
-func (s *LoginCommandSuite) TestLoginWithMacaroonsNotSupported(c *tc.C) {
-	err := s.store.RemoveAccount("testing")
-	c.Assert(err, tc.ErrorIsNil)
-	*user.NewAPIConnection = func(ctx context.Context, p juju.NewAPIConnectionParams) (api.Connection, error) {
-		if !c.Check(p.AccountDetails, tc.NotNil) {
-			return nil, errors.New("no account details")
-		}
-		if p.AccountDetails.User == "" && p.AccountDetails.Password == "" {
-			return nil, &params.Error{Code: params.CodeNoCreds, Message: "barf"}
-		}
-		c.Check(p.AccountDetails.User, tc.Equals, "new-user")
-		return s.apiConnection, nil
+// TestLoginSavedLocalUserPromptsAndStoresPassword verifies that logging into
+// a controller that is already known to the client store, for a local user
+// with no stored password, prompts for the password via the command context
+// stdin and persists the acquired password back to the store. This exercises
+// the real lazy user-pass login provider installed by NewAPIConnectionParams
+// (rather than a mocked connection), so that the prompt and write-back path
+// used by "juju login -c <known> --user <local>" is covered end to end.
+func (s *LoginCommandSuite) TestLoginSavedLocalUserPromptsAndStoresPassword(c *tc.C) {
+	// A saved controller with a local user but no stored password.
+	s.store.Accounts["testing"] = jujuclient.AccountDetails{
+		User: "bob",
 	}
-	stdout, stderr, code := runLogin(c, "new-user\n")
-	c.Check(stdout, tc.Equals, ``)
-	c.Check(stderr, tc.Matches, `
-Enter username: 
-Welcome, new-user. You are now logged into "testing".
+	// The mock reports the authenticated identity as bob so that the
+	// login command's post-login user check passes.
+	s.apiConnection.authTag = names.NewUserTag("bob")
 
-There are no models available(.|\n)*`[1:])
-	c.Assert(code, tc.Equals, 0)
+	var promptedPassword string
+	var loginProviderType string
+	s.PatchValue(user.NewAPIConnection, func(ctx context.Context, p juju.NewAPIConnectionParams) (api.Connection, error) {
+		c.Assert(p.DialOpts.LoginProvider, tc.NotNil)
+		loginProviderType = p.DialOpts.LoginProvider.String()
+		// Execute the real login provider so that the password is
+		// acquired via the lazy getter (which prompts on stdin) and
+		// written back onto the account details.
+		_, err := p.DialOpts.LoginProvider.Login(ctx, s.apiConnection)
+		if err != nil {
+			return nil, errors.Trace(err)
+		}
+		if p.AccountDetails != nil {
+			promptedPassword = p.AccountDetails.Password
+		}
+		return s.apiConnection, nil
+	})
+
+	stdout, stderr, code := runLogin(c, "s3cret\n", "-u", "bob")
+	c.Check(code, tc.Equals, 0)
+	c.Check(stdout, tc.Equals, "")
+	c.Check(stderr, tc.Matches, `please enter password for bob on testing: \n`)
+	c.Check(loginProviderType, tc.Equals, "UserPassLoginProvider")
+	c.Check(promptedPassword, tc.Equals, "s3cret")
+
+	// The acquired password is persisted to the client store.
+	s.assertStorePassword(c, "bob", "s3cret", "superuser")
 }
 
 func (s *LoginCommandSuite) TestLoginWithCAVerification(c *tc.C) {

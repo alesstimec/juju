@@ -104,6 +104,37 @@ VALUES ('roundtrip-null', 'migration', 'target', '', '', '2026-01-01 00:00:00', 
 	checkString(c, s.DB(), `SELECT strftime('%Y-%m-%d %H:%M:%S', completed_at) FROM model_migration_redirect WHERE model_uuid = 'roundtrip-set'`, "2026-01-02 03:04:05")
 }
 
+// TestRoundTripPreservesMigrationTargetPassword verifies that an active
+// password-authenticated model migration survives controller export and
+// recovery: the target_password column on model_migration_export_target_auth
+// must be carried through the export projection and replayed on load.
+func (s *controllerSuite) TestRoundTripPreservesMigrationTargetPassword(c *tc.C) {
+	s.seedMigrationTargetAuth(c, "migration-pw", "target-controller", "admin", "secret-password")
+
+	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
+		execSQL(c, s.DB(), `DELETE FROM model_migration_export_target_auth WHERE migration_uuid = 'migration-pw'`)
+		execSQL(c, s.DB(), `DELETE FROM model_migration_export WHERE uuid = 'migration-pw'`)
+		execSQL(c, s.DB(), `DELETE FROM external_controller WHERE uuid = 'target-controller'`)
+	})
+	c.Check(after.ModelMigrationExportTargetAuth, tc.DeepEquals, before.ModelMigrationExportTargetAuth)
+
+	checkString(c, s.DB(),
+		`SELECT target_password FROM model_migration_export_target_auth WHERE migration_uuid = 'migration-pw'`,
+		"secret-password")
+}
+
+// seedMigrationTargetAuth inserts the minimum rows required to satisfy the
+// foreign keys of model_migration_export_target_auth for a single migration.
+// model_migration_export.model_uuid has no foreign key, so no model or cloud
+// rows are needed; only the target external controller is referenced.
+func (s *controllerSuite) seedMigrationTargetAuth(
+	c *tc.C, migrationUUID, targetControllerUUID, targetUser, targetPassword string,
+) {
+	execSQL(c, s.DB(), `INSERT INTO external_controller (uuid, alias, ca_cert) VALUES (?, 'target', 'ca-cert')`, targetControllerUUID)
+	execSQL(c, s.DB(), `INSERT INTO model_migration_export (uuid, model_uuid, target_controller_uuid, current_phase_id, updated_at, start_time) VALUES (?, 'roundtrip-model', ?, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00')`, migrationUUID, targetControllerUUID)
+	execSQL(c, s.DB(), `INSERT INTO model_migration_export_target_auth (migration_uuid, external_controller_uuid, target_user, target_password, target_token, target_skip_user_checks) VALUES (?, ?, ?, ?, '', FALSE)`, migrationUUID, targetControllerUUID, targetUser, targetPassword)
+}
+
 func (s *controllerSuite) TestLoadKeepsTargetLocalTables(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO controller_node_password (controller_id, password_hash) VALUES ('0', 'source')`)
 	before, after := s.roundTripController(c, "0", func(dump *recovery.ControllerDump) {

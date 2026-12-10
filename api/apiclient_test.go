@@ -94,6 +94,8 @@ func (s *apiclientSuite) APIInfo() *api.Info {
 		CACert:         jtesting.CACert,
 		ControllerUUID: jtesting.ControllerTag.Id(),
 		ModelTag:       jtesting.ModelTag,
+		Tag:            names.NewUserTag("admin"),
+		Password:       "secret",
 	}
 	return info
 }
@@ -968,6 +970,8 @@ func (s *apiclientSuite) TestOpenWithRedirect(c *tc.C) {
 		Addrs:    srv.Addrs,
 		CACert:   jtesting.CACert,
 		ModelTag: names.NewModelTag("beef1beef1-0000-0000-000011112222"),
+		Tag:      names.NewUserTag("admin"),
+		Password: "secret",
 	}, api.DialOpts{})
 	c.Assert(err, tc.ErrorMatches, `redirection to alternative server required`)
 
@@ -1180,6 +1184,8 @@ func (s *apiclientSuite) TestOpenTimesOutOnLogin(c *tc.C) {
 			Addrs:    srv.Addrs,
 			CACert:   jtesting.CACert,
 			ModelTag: names.NewModelTag("beef1beef1-0000-0000-000011112222"),
+			Tag:      names.NewUserTag("admin"),
+			Password: "secret",
 		}, api.DialOpts{
 			Clock:   clk,
 			Timeout: 5 * time.Second,
@@ -1305,6 +1311,8 @@ func (s *apiclientSuite) TestOpenDialTimeoutDoesNotAffectLogin(c *tc.C) {
 			Addrs:    srv.Addrs,
 			CACert:   jtesting.CACert,
 			ModelTag: names.NewModelTag("beef1beef1-0000-0000-000011112222"),
+			Tag:      names.NewUserTag("admin"),
+			Password: "secret",
 		}, api.DialOpts{
 			Clock:       clk,
 			DialTimeout: 5 * time.Second,
@@ -1480,7 +1488,7 @@ func (s *apiclientSuite) TestLoginCapturesCLIArgs(c *tc.C) {
 		Broken:        broken,
 		Closed:        make(chan struct{}),
 	})
-	err := testConn.Login(c.Context(), names.NewUserTag("fred"), "secret", "", nil)
+	_, err := api.NewUserPassLoginProvider(names.NewUserTag("fred"), "secret", "").Login(c.Context(), testConn)
 	c.Assert(err, tc.ErrorIsNil)
 
 	calls := conn.stub.Calls()

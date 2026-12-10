@@ -67,9 +67,6 @@ func (s *upgradeControllerSuite) upgradeControllerCommand(c *tc.C, isCAAS bool) 
 	}, nil)
 	s.store.EXPECT().CurrentModel("c-1").AnyTimes().Return("m-1", nil)
 	s.store.EXPECT().AccountDetails("c-1").AnyTimes().Return(&jujuclient.AccountDetails{User: "foo", LastKnownAccess: "superuser"}, nil)
-	cookieJar := mocks.NewMockCookieJar(ctrl)
-	cookieJar.EXPECT().Save().AnyTimes().Return(nil)
-	s.store.EXPECT().CookieJar("c-1").AnyTimes().Return(cookieJar, nil)
 
 	modelType := model.IAAS
 	if isCAAS {
